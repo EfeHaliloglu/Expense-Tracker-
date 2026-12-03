@@ -10,7 +10,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 ## İlerleme
 
 - [x] M00 — Kurulum ve iskelet
-- [ ] M01 — Alan modeli
+- [x] M01 — Alan modeli
 - [ ] M02 — CSV içe aktarma
 - [ ] M03 — Kural tabanlı kategorilendirme
 - [ ] M04 — SQLite ile kalıcılık
