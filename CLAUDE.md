@@ -104,28 +104,17 @@ Kullanıcı gözünden 3–5 cümle. Uygulama artık neyi yapabiliyor?
 ## 2. Kodu okuma sırası
 Hangi dosya, hangi fonksiyon, hangi sırayla ve neden. (Satır numarası verme; dosya + fonksiyon/tip adı ver.)
 
-## 3. Yeni Rust kavramları
-Her kavram için:
-- Ne? Neden var? (hangi sorunu çözüyor)
-- Koddaki yeri (dosya + fonksiyon adı)
-- 5–10 satırlık bağımsız mini örnek
-- [KIYAS] C# / JavaScript karşılığı ve farkı
-
-## 4. Tasarım kararları
+## 3. Tasarım kararları
 Kısa özet + ilgili ADR bağlantıları.
 
-## 5. Derleyici günlüğü
+## 4. Derleyici günlüğü
 Geliştirirken alınan öğretici hatalar: hata mesajı (kısaltılmış) → neden oldu → nasıl çözüldü → ne öğretiyor.
 
-## 6. Alıştırmalar
-Kolaydan zora 3–5 alıştırma. İpucu ve çözüm `<details>` içinde gizli olsun.
-
-## 7. Kendini test et
-5 kısa soru. Cevaplar `<details>` içinde.
-
-## 8. İleri okuma
+## 5. İleri okuma
 The Rust Book / Rust by Example / ilgili crate dokümanlarındaki bölümler.
 ```
+
+Notlar kısa tutulur: `println!`, `match`, `Vec` gibi temel ve açık şeyler ayrıca anlatılmaz. Yalnızca gerçekten yeni, kafa karıştırıcı ya da Rust'a özgü kavramlar (ownership, lifetime, trait bound gibi) kısaca açıklanır; asıl açıklamalar kod içindeki `[OGREN]` yorumlarında durur.
 
 ### ADR şablonu: `docs/kararlar/NNNN-<baslik>.md`
 
