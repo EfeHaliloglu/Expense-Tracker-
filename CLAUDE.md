@@ -44,6 +44,7 @@ Kodu sen yazıyorsun, ben okuyup öğreniyorum. Her kararda öncelik sırası ş
 - [ ] `docs/SOZLUK.md` ve `docs/MIMARI.md` güncellendi
 - [ ] ROADMAP.md'deki "İlerleme" listesinde aşamanın kutusu işaretlendi
 - [ ] Son commit atıldı ve git etiketi kondu: `git tag mXX` (ör. `m03`)
+- [ ] Aşama commit'leri ve etiket GitHub'a push edildi: `git push origin main --tags` (kalıcı izin: her aşama bitiminde sormadan push et)
 
 ## Dil kuralları
 
