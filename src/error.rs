@@ -125,3 +125,25 @@ pub enum RuleError {
         source: regex::Error,
     },
 }
+
+/// `"2026-11"` biçiminde bir ay yazılamadığında döner.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("geçersiz ay: {0:?} (beklenen biçim: YYYY-AA, ör. 2026-11)")]
+pub struct YearMonthError(pub String);
+
+// [TASARIM] Depo hatası, belirli bir veritabanı kütüphanesinin hata tipini İÇERMEZ. Trait'i
+// (port) tanımlayan kod `rusqlite`'ı bilmemeli: M07'de çekirdek crate'i IO bağımlılığından
+// arındırırken bu karar bedavaya fayda sağlayacak. Adaptör kendi hatasını `Storage`'a metne
+// çevirerek bağlar. Ayrıntı: docs/ogrenme/M04.
+/// Bir `TransactionRepository` işleminin başarısızlık nedenleri.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RepositoryError {
+    #[error("depolama hatası: {0}")]
+    Storage(String),
+    #[error("kayıtlı veri bozuk: {0}")]
+    CorruptRecord(String),
+    #[error(
+        "veritabanı şeması ({found}) bu program sürümünün bildiğinden ({supported}) yeni; programı güncelleyin"
+    )]
+    SchemaTooNew { found: u32, supported: u32 },
+}
