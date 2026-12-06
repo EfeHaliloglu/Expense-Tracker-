@@ -52,3 +52,16 @@
 | değiştirilebilir ödünç alma | mutable borrow (`&mut`) | Veriyi değiştirmek için ödünç almak; aynı anda tek `&mut`, yanında başka referans yok | M03 |
 | derleyici güdümlü refactor | compiler-driven refactoring | Bir tipi değiştirip derleyici hatalarını yapılacaklar listesi olarak izlemek | M03 |
 
+| depo | repository | Verinin nasıl saklandığını gizleyen arayüz (`TransactionRepository`) | M04 |
+| port | port | Çekirdeğin dış dünyadan beklediği arayüz (trait); adaptör bunu uygular | M04 |
+| adaptör | adapter | Bir portu somut teknolojiyle gerçekleyen kod (`SqliteRepository`) | M04 |
+| test dublörü / sahte | test double / fake | Gerçeğin yerine geçen test nesnesi; fake gerçekten çalışan basit bir alternatiftir | M04 |
+| idempotent | idempotent | Aynı işlemi birden çok kez yapmak, bir kez yapmakla aynı sonucu verir | M04 |
+| parmak izi | fingerprint | Bir işlemi tanımlayan, içerikten türetilmiş anahtar; çift kaydı önler | M04 |
+| migration | migration | Veritabanı şemasını sürümden sürüme taşıyan adım | M04 |
+| işlem (veritabanı) | database transaction | Ya hep ya hiç çalışan SQL adımları grubu; commit ya da rollback | M04 |
+| trait sınırı | trait bound | Generic tipin hangi trait'i uygulaması gerektiği: `R: TransactionRepository` | M04 |
+| statik dağıtım | static dispatch | Generic kodun her somut tip için ayrı derlenmesi; çağrı derleme zamanında bilinir | M04 |
+| `Drop` | Drop | Değer kapsam dışına çıkınca otomatik çalışan temizlik metodu; kaynakları (bağlantı, dosya) kapatır | M04 |
+| RAII | RAII | Kaynağın ömrünü bir değerin ömrüne bağlamak; değer düşünce kaynak serbest kalır | M04 |
+| yetim kuralı | orphan rule | Bir trait'i yalnızca trait'in ya da tipin kendi crate'inde implemente edebilirsin | M04 |

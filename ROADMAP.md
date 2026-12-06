@@ -13,7 +13,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M01 — Alan modeli
 - [x] M02 — CSV içe aktarma
 - [x] M03 — Kural tabanlı kategorilendirme
-- [ ] M04 — SQLite ile kalıcılık
+- [x] M04 — SQLite ile kalıcılık
 - [ ] M05 — Raporlar, bütçe ve alt komutlar
 - [ ] M06 — Excel ve çoklu banka biçimi
 - [ ] M07 — Workspace ve hexagonal mimari
@@ -480,3 +480,7 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - `ice-aktar` için hatalı satırlarda sıfırdan farklı çıkış kodu seçeneği (`--katı`), betiklerde kullanım için
 - `ice-aktar --acikla`: her işlem için hangi kuralın eşleştiğini göstermek (ADR 0007: hata ayıklama kolaylığı)
 - Bütçe/kural tanımlarındaki kategori adlarını bilinen adlara karşı doğrulamak, yazım hatası uyarısı (ADR 0006)
+- Hesap (account) kavramı: parmak izine hesap kimliği eklemek ve birden çok hesabı ayrı izlemek (ADR 0009 sınır 2)
+- Biçim yapılandırmasına isteğe bağlı `reference` (dekont no) sütunu: varsa parmak izi yerine kullanmak (ADR 0009)
+- Kaydedilmemiş işlem için ayrı tip (`NewTransaction`): `id` yer tutucusunu ortadan kaldırmak
+- `cuzdan yeniden-kategorile`: kurallar değişince depodaki işlemleri yeniden kategorilemek

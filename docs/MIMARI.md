@@ -86,3 +86,28 @@ flowchart LR
 - `summary::expense_by_category`: `HashMap` ile gruplama, çıktı büyükten küçüğe ve eşitlikte ada göre sıralı.
 - Bağımlılık yönü hâlâ tek yönlü: `main` → `rules`/`parser` → `transaction` → `money`/`category`.
 
+
+## M04: kalıcılık
+
+İçe aktarma artık bir "kullanım senaryosu" (`import_transactions`) ile depoya bağlanıyor. Senaryo
+yalnızca `TransactionRepository` trait'ini (port) bilir; SQLite ve bellek depoları adaptördür.
+
+```mermaid
+flowchart LR
+    Main[main.rs] -->|"import_transactions(&mut repo, ...)"| Servis[repository: import_transactions]
+    Servis --> Rules[rules: categorize_all]
+    Servis -->|save_many| Port{{TransactionRepository}}
+    Port -.-> Sqlite[sqlite: SqliteRepository]
+    Port -.-> Memory[repository: InMemoryRepository]
+    Sqlite --> DB[(data/cuzdan.db)]
+    Servis --> Fingerprint[fingerprint]
+    Sqlite --> Fingerprint
+    Memory --> Fingerprint
+    Sqlite --> Migrations["MIGRATIONS (PRAGMA user_version)"]
+```
+
+- `month`: `YearMonth`, geçerli takvim ayı (sorgularda ve `--ay` için).
+- `fingerprint`: içerik + ekstredeki tekrar sırası (ADR 0009).
+- `repository`: port, `SaveSummary`, `import_transactions<R>` (generic, statik dağıtım), `InMemoryRepository`.
+- `sqlite`: adaptör. `rusqlite`'a bağımlılık yalnızca bu dosyada; `RepositoryError` rusqlite tipi taşımaz.
+- `tests/repository_contract.rs`: iki depo aynı sözleşme testlerinden geçer.

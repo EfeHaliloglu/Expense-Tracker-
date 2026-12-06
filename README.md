@@ -14,6 +14,6 @@ cargo run -- ice-aktar tests/fixtures/ornek_borc_alacak.csv --bicim ornek-borc-a
 cargo test
 ```
 
-`ice-aktar` komutu bir ekstreyi okuyup işlemleri kategorileyerek tablo olarak gösterir (henüz kaydetmez). Banka biçimleri `config/bicimler.toml`, kategori kuralları `config/kurallar.toml` dosyasında tanımlanır; kendi bankan için yeni bir `[[format]]`, kendi harcamaların için yeni bir `[[kural]]` bloğu ekleyebilirsin.
+`ice-aktar` komutu bir ekstreyi okuyup işlemleri kategorileyerek tablo olarak gösterir ve `data/cuzdan.db` SQLite dosyasına kaydeder (`--db` ile değişir). Aynı ekstreyi tekrar yüklemek çift kayıt üretmez. Banka biçimleri `config/bicimler.toml`, kategori kuralları `config/kurallar.toml` dosyasında tanımlanır; kendi bankan için yeni bir `[[format]]`, kendi harcamaların için yeni bir `[[kural]]` bloğu ekleyebilirsin.
 
 Gerçek ekstreler `data/` klasöründe durur ve git'e girmez.
