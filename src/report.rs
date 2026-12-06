@@ -10,6 +10,7 @@ use crate::category::Category;
 use crate::error::RepositoryError;
 use crate::money::Money;
 use crate::month::YearMonth;
+use crate::normalize::normalize;
 use crate::percent::Percent;
 use crate::repository::TransactionRepository;
 use crate::transaction::Transaction;
@@ -164,6 +165,25 @@ impl MonthlyReport {
             top_expenses,
         }
     }
+}
+
+// [OGREN] `+ use<'a>` "kesin yakalama" (precise capturing): Edition 2024'te `impl Trait` dönüş
+// tipi, kapsamdaki TÜM ömürleri yakalar; yani `wanted: &str` parametresinin ömrü de dönen
+// yineleyiciye bulaşırdı ve çağıran, `wanted`'ı yineleyiciden uzun yaşatmak zorunda kalırdı.
+// Biz `wanted`'ı hemen normalize edip SAHİPLİ bir `String`'e çevirdiğimiz ve closure'a
+// taşıdığımız için yineleyici yalnızca `transactions`'a bağlı: `use<'a>` bunu söyler.
+/// Kategorisi `wanted` olan işlemler. Eşleştirme harf büyüklüğüne ve Türkçe harflere duyarsızdır
+/// (`market` ile `Market`, `eglence` ile `Eğlence` aynıdır). Kategorisiz işlemler hiç eşleşmez.
+pub fn with_category<'a>(
+    transactions: &'a [Transaction],
+    wanted: &str,
+) -> impl Iterator<Item = &'a Transaction> + use<'a> {
+    let wanted = normalize(wanted.trim());
+    transactions.iter().filter(move |t| {
+        t.category
+            .as_ref()
+            .is_some_and(|category| normalize(category.name()) == wanted)
+    })
 }
 
 /// Depodan ilgili iki ayı okuyup raporu kurar.
@@ -410,6 +430,24 @@ mod tests {
         assert_eq!(report.total_expense, kurus(2000));
         assert_eq!(report.previous_total_expense, kurus(1000));
         assert_eq!(report.expense_change.map(|p| p.tenths()), Some(1000));
+    }
+
+    #[test]
+    fn with_category_ignores_case_and_turkish_letters() {
+        let items = [
+            tx(2026, 11, 1, "A", -1, Some("Eğlence")),
+            tx(2026, 11, 2, "B", -1, Some("Market")),
+            tx(2026, 11, 3, "C", -1, None),
+        ];
+
+        let found: Vec<&str> = with_category(&items, "eglence")
+            .map(|t| t.description.as_str())
+            .collect();
+        assert_eq!(found, vec!["A"]);
+        assert_eq!(with_category(&items, "  MARKET ").count(), 1);
+        assert_eq!(with_category(&items, "yok").count(), 0);
+        // Kategorisizler hiçbir adla eşleşmez.
+        assert_eq!(with_category(&items, "-").count(), 0);
     }
 
     #[test]
