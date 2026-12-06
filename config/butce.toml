@@ -1,0 +1,24 @@
+# Aylık bütçe limitleri: kategori başına bir [[limit]] bloğu.
+#
+#   kategori  config/kurallar.toml'daki kategori adıyla AYNI yazılmalı (büyük/küçük harf duyarlı:
+#             "Market" ile "market" farklı kategorilerdir).
+#   aylik     Türkçe para metni, TIRNAK İÇİNDE: "3.000,00" ya da "3.000,00 TL".
+#             Düz sayı (3000) kabul edilmez: ondalık sayı hatalarından kaçınmak için.
+#
+# Uyarı eşikleri: harcama limitin %80'ine ulaşınca SARI uyarı, %100'üne ulaşınca KIRMIZI.
+
+[[limit]]
+kategori = "Market"
+aylik = "3.000,00"
+
+[[limit]]
+kategori = "Yeme-İçme"
+aylik = "1.500,00"
+
+[[limit]]
+kategori = "Ulaşım"
+aylik = "800,00"
+
+[[limit]]
+kategori = "Eğlence"
+aylik = "500,00"

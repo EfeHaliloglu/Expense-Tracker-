@@ -147,3 +147,20 @@ pub enum RepositoryError {
     )]
     SchemaTooNew { found: u32, supported: u32 },
 }
+
+/// `config/butce.toml` okunurken oluşan hatalar. `index`, dosyadaki limitin 1'den başlayan sırasıdır.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum BudgetError {
+    #[error("bütçe dosyası geçersiz: {0}")]
+    Toml(#[from] toml::de::Error),
+    #[error("limit {index}: {source}")]
+    InvalidCategory {
+        index: usize,
+        #[source]
+        source: CategoryError,
+    },
+    #[error("limit {index} ('{category}'): aylık limit sıfırdan büyük olmalı")]
+    NonPositiveLimit { index: usize, category: String },
+    #[error("'{category}' kategorisi için birden çok limit tanımlı")]
+    DuplicateCategory { category: String },
+}
