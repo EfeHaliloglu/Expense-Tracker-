@@ -5,8 +5,10 @@
 //! gerçekleştirmeleri (SQLite, CSV, Excel) kenar crate'lerdedir. Bağımlılık oku hep içe
 //! doğrudur: kenarlar çekirdeği bilir, çekirdek kenarları bilmez (ADR 0012).
 
+pub mod alerts;
 pub mod budget;
 pub mod category;
+pub mod currency;
 pub mod demo;
 pub mod error;
 pub mod fingerprint;

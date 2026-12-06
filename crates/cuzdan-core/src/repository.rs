@@ -6,7 +6,9 @@
 
 use std::collections::HashSet;
 
+use crate::alerts::{AlertKey, AlertLog};
 use crate::category::Category;
+use crate::currency::{DailyRate, RateTable};
 use crate::error::RepositoryError;
 use crate::fingerprint::fingerprints;
 use crate::month::YearMonth;
@@ -110,6 +112,18 @@ pub fn import_transactions<R: TransactionRepository>(
     Ok(summary)
 }
 
+// [TASARIM] Kurlar işlemlerden AYRI bir port: kur servisi (ağ) yalnızca `RateStore`'u, içe
+// aktarım ve rapor ise `TransactionRepository`'yi bilir. Aynı SQLite nesnesi ikisini de uygular,
+// ama bir bileşenin ihtiyacı olandan fazlasını görmemesi (arayüz ayrımı, ISP) testi de kolaylaştırır.
+/// Günlük döviz kurlarının kalıcı önbelleği.
+pub trait RateStore {
+    /// Kurları kaydeder; aynı (para birimi, gün) varsa üzerine yazar. Yazılan kur sayısını döner.
+    fn save_rates(&mut self, rates: &[DailyRate]) -> Result<usize, RepositoryError>;
+
+    /// Bütün kurları okur.
+    fn load_rates(&self) -> Result<RateTable, RepositoryError>;
+}
+
 /// Bellekte çalışan depo: testler için sahte (fake) bir implementasyon, diske hiç dokunmaz.
 ///
 // [TASARIM] "Test dublörü" türleri: *stub* sabit cevap verir, *mock* çağrıları doğrular,
@@ -120,6 +134,8 @@ pub struct InMemoryRepository {
     stored: Vec<Transaction>,
     known_fingerprints: HashSet<String>,
     next_id: u32,
+    rates: RateTable,
+    claimed_alerts: HashSet<AlertKey>,
 }
 
 impl InMemoryRepository {
@@ -193,5 +209,30 @@ impl TransactionRepository for InMemoryRepository {
             .cloned()
             .collect();
         Ok(sorted_by_date_and_id(matching))
+    }
+}
+
+impl RateStore for InMemoryRepository {
+    fn save_rates(&mut self, rates: &[DailyRate]) -> Result<usize, RepositoryError> {
+        for daily in rates {
+            self.rates.insert(*daily);
+        }
+        Ok(rates.len())
+    }
+
+    fn load_rates(&self) -> Result<RateTable, RepositoryError> {
+        Ok(self.rates.clone())
+    }
+}
+
+impl AlertLog for InMemoryRepository {
+    fn claim(&mut self, key: &AlertKey) -> Result<bool, RepositoryError> {
+        // `HashSet::insert` yeni eklendiyse `true` döner: "yoksa ekle" tek adımda.
+        Ok(self.claimed_alerts.insert(key.clone()))
+    }
+
+    fn release(&mut self, key: &AlertKey) -> Result<(), RepositoryError> {
+        self.claimed_alerts.remove(key);
+        Ok(())
     }
 }

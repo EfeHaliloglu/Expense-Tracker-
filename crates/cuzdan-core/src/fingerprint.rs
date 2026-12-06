@@ -53,12 +53,20 @@ pub fn fingerprints(transactions: &[Transaction]) -> Vec<String> {
 }
 
 /// Tekrar sayacı eklenmeden önceki anahtar.
+//
+// [TASARIM] Yabancı para işlemlerinde parmak izi ORİJİNAL tutardan (`-1200USD`) hesaplanır, TL
+// karşılığından değil: TL karşılığı kura bağlıdır ve kur sonradan düzeltilirse aynı ekstre başka
+// parmak izi üretip ÇİFT KAYIT yaratırdı. TL işlemlerde biçim eskisiyle aynıdır (`-24580`), yani
+// mevcut veritabanlarındaki parmak izleri geçerliliğini korur.
 fn base_key(transaction: &Transaction) -> String {
+    let amount = match transaction.original {
+        Some(original) => format!("{}{}", original.minor(), original.currency()),
+        None => transaction.amount.kurus().to_string(),
+    };
     format!(
-        "{}|{}|{}",
+        "{}|{}|{amount}",
         transaction.date,
         collapse_whitespace(&transaction.description),
-        transaction.amount.kurus()
     )
 }
 

@@ -8,10 +8,15 @@
 #![allow(clippy::unwrap_used)]
 
 use chrono::NaiveDate;
+use cuzdan_core::alerts::{AlertKey, AlertLog};
+use cuzdan_core::budget::BudgetLevel;
 use cuzdan_core::category::Category;
+use cuzdan_core::currency::{Currency, CurrencyAmount, DailyRate, Rate};
 use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
-use cuzdan_core::repository::{InMemoryRepository, TransactionRepository, import_transactions};
+use cuzdan_core::repository::{
+    InMemoryRepository, RateStore, TransactionRepository, import_transactions,
+};
 use cuzdan_core::rules::RuleSet;
 use cuzdan_core::transaction::Transaction;
 use cuzdan_store::SqliteRepository;
@@ -254,6 +259,123 @@ fn recategorized_transaction_is_not_imported_again<R: TransactionRepository>(rep
     assert_eq!(repo.find_all().unwrap().len(), 1);
 }
 
+// ---- M10: yabancı para orijinali, kur önbelleği, gönderilmiş uyarılar ------------------------
+
+fn usd_transaction(day: u32, description: &str, cents: i64, try_kurus: i64) -> Transaction {
+    nov(day, description, try_kurus).with_original(CurrencyAmount::new(cents, Currency::Usd))
+}
+
+fn original_amount_round_trips<R: TransactionRepository>(repo: &mut R) {
+    repo.save_many(&[
+        usd_transaction(3, "AMAZON", -1_200, -36_000),
+        nov(4, "BAKKAL", -500),
+    ])
+    .unwrap();
+
+    let stored = repo.find_all().unwrap();
+    assert_eq!(
+        stored[0].original,
+        Some(CurrencyAmount::new(-1_200, Currency::Usd))
+    );
+    assert_eq!(stored[0].amount.kurus(), -36_000);
+    assert_eq!(stored[1].original, None);
+}
+
+/// Parmak izi ORİJİNAL tutardan hesaplanır: kur değişse de aynı ekstre tekrar eklenmez.
+fn reimport_with_a_different_rate_does_not_duplicate<R: TransactionRepository>(repo: &mut R) {
+    repo.save_many(&[usd_transaction(3, "AMAZON", -1_200, -36_000)])
+        .unwrap();
+
+    let again = repo
+        .save_many(&[usd_transaction(3, "AMAZON", -1_200, -39_999)])
+        .unwrap();
+
+    assert_eq!((again.inserted, again.skipped), (0, 1));
+    assert_eq!(repo.find_all().unwrap()[0].amount.kurus(), -36_000);
+}
+
+/// Aynı sayısal tutar TL ve USD olarak AYRI işlemlerdir.
+fn same_number_in_another_currency_is_a_different_transaction<R: TransactionRepository>(
+    repo: &mut R,
+) {
+    let summary = repo
+        .save_many(&[
+            nov(3, "X", -1_200),
+            usd_transaction(3, "X", -1_200, -36_000),
+        ])
+        .unwrap();
+    assert_eq!(summary.inserted, 2);
+}
+
+fn daily(day: u32, currency: Currency, text: &str) -> DailyRate {
+    let date = NaiveDate::from_ymd_opt(2026, 11, day).unwrap();
+    DailyRate::new(date, currency, text.parse::<Rate>().unwrap()).unwrap()
+}
+
+fn rates_are_saved_loaded_and_overwritten<R: RateStore>(repo: &mut R) {
+    assert!(repo.load_rates().unwrap().is_empty());
+
+    let written = repo
+        .save_rates(&[
+            daily(3, Currency::Usd, "34.1856"),
+            daily(3, Currency::Eur, "36.5"),
+        ])
+        .unwrap();
+    assert_eq!(written, 2);
+
+    // Aynı (para birimi, gün) için düzeltme gelirse üzerine yazılır, çoğalmaz.
+    repo.save_rates(&[daily(3, Currency::Usd, "34.2")]).unwrap();
+
+    let table = repo.load_rates().unwrap();
+    assert_eq!(table.len(), 2);
+    let usd = table
+        .rate_on_or_before(Currency::Usd, NaiveDate::from_ymd_opt(2026, 11, 3).unwrap())
+        .unwrap();
+    assert_eq!(usd.rate.micro(), 34_200_000);
+}
+
+fn alert_key(category: &str, level: BudgetLevel) -> AlertKey {
+    AlertKey {
+        month: month("2026-11"),
+        category: Category::new(category).unwrap(),
+        level,
+    }
+}
+
+fn an_alert_can_be_claimed_only_once<R: AlertLog>(repo: &mut R) {
+    let key = alert_key("Market", BudgetLevel::Warning);
+
+    assert!(repo.claim(&key).unwrap(), "ilk sahiplenme başarılı olmalı");
+    assert!(!repo.claim(&key).unwrap(), "ikinci kez sahiplenilemez");
+
+    // Seviye, kategori ve ay farklıysa bağımsız bir uyarıdır.
+    assert!(
+        repo.claim(&alert_key("Market", BudgetLevel::Exceeded))
+            .unwrap()
+    );
+    assert!(
+        repo.claim(&alert_key("Eğlence", BudgetLevel::Warning))
+            .unwrap()
+    );
+    let other_month = AlertKey {
+        month: month("2026-12"),
+        ..key.clone()
+    };
+    assert!(repo.claim(&other_month).unwrap());
+}
+
+fn a_released_alert_can_be_claimed_again<R: AlertLog>(repo: &mut R) {
+    let key = alert_key("Market", BudgetLevel::Warning);
+    assert!(repo.claim(&key).unwrap());
+
+    repo.release(&key).unwrap();
+    assert!(repo.claim(&key).unwrap());
+
+    // Olmayan bir kaydı geri bırakmak hata değildir.
+    repo.release(&alert_key("Yok", BudgetLevel::Exceeded))
+        .unwrap();
+}
+
 // [OGREN] `macro_rules!` bildirimsel (declarative) bir makrodur: derleme zamanında kod şablonu
 // üretir. Burada her sözleşme fonksiyonu için bir `#[test]` yazmak yerine, depoyu üreten ifadeyi
 // (`$make`) alıp hepsini bir kerede üretiyoruz. Test çıktısında `memory::...` ve `sqlite::...`
@@ -318,6 +440,30 @@ macro_rules! repository_contract_tests {
             #[test]
             fn import_service_categorizes_before_saving() {
                 super::import_service_categorizes_before_saving(&mut $make);
+            }
+            #[test]
+            fn original_amount_round_trips() {
+                super::original_amount_round_trips(&mut $make);
+            }
+            #[test]
+            fn reimport_with_a_different_rate_does_not_duplicate() {
+                super::reimport_with_a_different_rate_does_not_duplicate(&mut $make);
+            }
+            #[test]
+            fn same_number_in_another_currency_is_a_different_transaction() {
+                super::same_number_in_another_currency_is_a_different_transaction(&mut $make);
+            }
+            #[test]
+            fn rates_are_saved_loaded_and_overwritten() {
+                super::rates_are_saved_loaded_and_overwritten(&mut $make);
+            }
+            #[test]
+            fn an_alert_can_be_claimed_only_once() {
+                super::an_alert_can_be_claimed_only_once(&mut $make);
+            }
+            #[test]
+            fn a_released_alert_can_be_claimed_again() {
+                super::a_released_alert_can_be_claimed_again(&mut $make);
             }
         }
     };

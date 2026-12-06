@@ -8,17 +8,21 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{Connection, Transaction as SqlTransaction, params};
 
+use cuzdan_core::alerts::{AlertKey, AlertLog};
+use cuzdan_core::budget::BudgetLevel;
 use cuzdan_core::category::Category;
+use cuzdan_core::currency::{Currency, CurrencyAmount, DailyRate, Rate, RateTable};
 use cuzdan_core::error::RepositoryError;
 use cuzdan_core::fingerprint::fingerprints;
 use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
-use cuzdan_core::repository::{SaveSummary, TransactionRepository};
+use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository};
 use cuzdan_core::transaction::Transaction;
 
 /// Şema sürümleri. `MIGRATIONS[0]` sürüm 1'i, `MIGRATIONS[1]` sürüm 2'yi kurar...
 /// Var olan bir girdiyi ASLA değiştirme; yeni değişiklik için sona yeni bir girdi ekle.
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
     CREATE TABLE transactions (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
         fingerprint  TEXT    NOT NULL UNIQUE,
@@ -28,7 +32,31 @@ const MIGRATIONS: [&str; 1] = ["
         category     TEXT
     );
     CREATE INDEX idx_transactions_date ON transactions (date);
-"];
+",
+    // Sürüm 2 (M10): yabancı para orijinali, kur önbelleği ve gönderilmiş uyarılar.
+    // `ALTER TABLE ... ADD COLUMN` mevcut satırları bozmaz: yeni sütunlar onlarda NULL olur
+    // (yani "orijinal yok = TL işlemi"), eski veritabanları veri kaybetmeden yükselir.
+    "
+    ALTER TABLE transactions ADD COLUMN original_minor INTEGER;
+    ALTER TABLE transactions ADD COLUMN original_currency TEXT;
+    CREATE TABLE exchange_rates (
+        currency   TEXT    NOT NULL,
+        date       TEXT    NOT NULL,
+        rate_micro INTEGER NOT NULL,
+        PRIMARY KEY (currency, date)
+    );
+    CREATE TABLE sent_alerts (
+        month    TEXT NOT NULL,
+        category TEXT NOT NULL,
+        level    TEXT NOT NULL,
+        PRIMARY KEY (month, category, level)
+    );
+",
+];
+
+/// `SELECT` ile okunan işlem sütunları; `RawRow` bu sırayı bekler.
+const TRANSACTION_COLUMNS: &str =
+    "id, date, description, amount_kurus, category, original_minor, original_currency";
 
 // [OGREN] `Drop`: bir değer kapsam dışına çıkınca Rust onun `drop` metodunu OTOMATİK çağırır.
 // `Connection`'ın `Drop` implementasyonu veritabanı bağlantısını kapatır; `close()` çağırmayı
@@ -89,6 +117,8 @@ impl SqliteRepository {
                     description: row.get(2)?,
                     amount_kurus: row.get(3)?,
                     category: row.get(4)?,
+                    original_minor: row.get(5)?,
+                    original_currency: row.get(6)?,
                 })
             })
             .map_err(storage_error)?;
@@ -109,6 +139,8 @@ struct RawRow {
     description: String,
     amount_kurus: i64,
     category: Option<String>,
+    original_minor: Option<i64>,
+    original_currency: Option<String>,
 }
 
 impl RawRow {
@@ -125,13 +157,33 @@ impl RawRow {
             })?),
         };
 
-        Ok(Transaction::new(
+        // İki sütun birlikte dolu ya da birlikte NULL olmalı; yarım kayıt bozuk veridir.
+        let original = match (self.original_minor, self.original_currency) {
+            (None, None) => None,
+            (Some(minor), Some(code)) => {
+                let currency: Currency = code.parse().map_err(|_| {
+                    RepositoryError::CorruptRecord(format!(
+                        "kayıt {id}: bilinmeyen para birimi {code:?}"
+                    ))
+                })?;
+                Some(CurrencyAmount::new(minor, currency))
+            }
+            _ => {
+                return Err(RepositoryError::CorruptRecord(format!(
+                    "kayıt {id}: orijinal tutar ve para birimi birlikte olmalı"
+                )));
+            }
+        };
+
+        let mut transaction = Transaction::new(
             id,
             date,
             self.description,
             Money::from_kurus(self.amount_kurus),
             category,
-        ))
+        );
+        transaction.original = original;
+        Ok(transaction)
     }
 }
 
@@ -185,8 +237,9 @@ fn insert_all(
 ) -> Result<SaveSummary, RepositoryError> {
     let mut insert = tx
         .prepare_cached(
-            "INSERT INTO transactions (fingerprint, date, description, amount_kurus, category)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO transactions
+                 (fingerprint, date, description, amount_kurus, category, original_minor, original_currency)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (fingerprint) DO NOTHING",
         )
         .map_err(storage_error)?;
@@ -200,6 +253,10 @@ fn insert_all(
                 transaction.description,
                 transaction.amount.kurus(),
                 transaction.category.as_ref().map(|c| c.name()),
+                transaction.original.map(|original| original.minor()),
+                transaction
+                    .original
+                    .map(|original| original.currency().code()),
             ])
             .map_err(storage_error)?;
 
@@ -233,8 +290,7 @@ impl TransactionRepository for SqliteRepository {
 
     fn find_all(&self) -> Result<Vec<Transaction>, RepositoryError> {
         self.query_transactions(
-            "SELECT id, date, description, amount_kurus, category
-             FROM transactions ORDER BY date, id",
+            &format!("SELECT {TRANSACTION_COLUMNS} FROM transactions ORDER BY date, id"),
             &[],
         )
     }
@@ -244,14 +300,17 @@ impl TransactionRepository for SqliteRepository {
 
         match month.next() {
             Some(next) => self.query_transactions(
-                "SELECT id, date, description, amount_kurus, category
-                 FROM transactions WHERE date >= ?1 AND date < ?2 ORDER BY date, id",
+                &format!(
+                    "SELECT {TRANSACTION_COLUMNS} FROM transactions
+                     WHERE date >= ?1 AND date < ?2 ORDER BY date, id"
+                ),
                 &[&start, &next.first_day().to_string()],
             ),
             // Desteklenen son ay: üst sınır yok.
             None => self.query_transactions(
-                "SELECT id, date, description, amount_kurus, category
-                 FROM transactions WHERE date >= ?1 ORDER BY date, id",
+                &format!(
+                    "SELECT {TRANSACTION_COLUMNS} FROM transactions WHERE date >= ?1 ORDER BY date, id"
+                ),
                 &[&start],
             ),
         }
@@ -271,10 +330,116 @@ impl TransactionRepository for SqliteRepository {
 
     fn find_uncategorized(&self) -> Result<Vec<Transaction>, RepositoryError> {
         self.query_transactions(
-            "SELECT id, date, description, amount_kurus, category
-             FROM transactions WHERE category IS NULL ORDER BY date, id",
+            &format!(
+                "SELECT {TRANSACTION_COLUMNS} FROM transactions
+                 WHERE category IS NULL ORDER BY date, id"
+            ),
             &[],
         )
+    }
+}
+
+impl RateStore for SqliteRepository {
+    fn save_rates(&mut self, rates: &[DailyRate]) -> Result<usize, RepositoryError> {
+        let tx = self.connection.transaction().map_err(storage_error)?;
+        {
+            // `ON CONFLICT DO UPDATE` (upsert): kurum düzeltme yayımlarsa eski kurun üzerine yazılır.
+            let mut upsert = tx
+                .prepare_cached(
+                    "INSERT INTO exchange_rates (currency, date, rate_micro) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (currency, date) DO UPDATE SET rate_micro = excluded.rate_micro",
+                )
+                .map_err(storage_error)?;
+            for daily in rates {
+                upsert
+                    .execute(params![
+                        daily.currency.code(),
+                        daily.date.to_string(),
+                        daily.rate.micro()
+                    ])
+                    .map_err(storage_error)?;
+            }
+        }
+        tx.commit().map_err(storage_error)?;
+        Ok(rates.len())
+    }
+
+    fn load_rates(&self) -> Result<RateTable, RepositoryError> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT currency, date, rate_micro FROM exchange_rates")
+            .map_err(storage_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(storage_error)?;
+
+        let mut table = RateTable::new();
+        for row in rows {
+            let (code, date, micro) = row.map_err(storage_error)?;
+            let corrupt = |what: &str| {
+                RepositoryError::CorruptRecord(format!("kur kaydı ({code} {date}): {what}"))
+            };
+            let currency: Currency = code
+                .parse()
+                .map_err(|_| corrupt("bilinmeyen para birimi"))?;
+            let day = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+                .map_err(|_| corrupt("geçersiz tarih"))?;
+            let rate = Rate::from_micro(micro).ok_or_else(|| corrupt("kur pozitif olmalı"))?;
+            let daily =
+                DailyRate::new(day, currency, rate).map_err(|_| corrupt("TRY için kur olamaz"))?;
+            table.insert(daily);
+        }
+        Ok(table)
+    }
+}
+
+/// Seviyeyi veritabanında saklanan metne çevirir. `match`'te joker yok: yeni seviye eklenirse
+/// burası derlenmez ve saklama biçimini bilerek seçmek zorunda kalırız.
+fn level_code(level: BudgetLevel) -> &'static str {
+    match level {
+        BudgetLevel::Ok => "normal",
+        BudgetLevel::Warning => "uyari",
+        BudgetLevel::Exceeded => "asildi",
+    }
+}
+
+impl AlertLog for SqliteRepository {
+    fn claim(&mut self, key: &AlertKey) -> Result<bool, RepositoryError> {
+        // Tek atomik komut: kayıt varsa 0 satır etkilenir. İki süreç aynı anda denese de
+        // birkaçı değil, yalnızca BİRİ `true` alır (veritabanı birincil anahtarı garanti eder).
+        let changed = self
+            .connection
+            .execute(
+                "INSERT INTO sent_alerts (month, category, level) VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO NOTHING",
+                params![
+                    key.month.to_string(),
+                    key.category.name(),
+                    level_code(key.level)
+                ],
+            )
+            .map_err(storage_error)?;
+        Ok(changed == 1)
+    }
+
+    fn release(&mut self, key: &AlertKey) -> Result<(), RepositoryError> {
+        self.connection
+            .execute(
+                "DELETE FROM sent_alerts WHERE month = ?1 AND category = ?2 AND level = ?3",
+                params![
+                    key.month.to_string(),
+                    key.category.name(),
+                    level_code(key.level)
+                ],
+            )
+            .map_err(storage_error)?;
+        Ok(())
     }
 }
 
@@ -313,7 +478,7 @@ mod tests {
 
         let reopened = SqliteRepository::open(&path).unwrap();
         assert_eq!(reopened.find_all().unwrap().len(), 1);
-        assert_eq!(reopened.schema_version().unwrap(), 1);
+        assert_eq!(reopened.schema_version().unwrap(), MIGRATIONS.len() as u32);
     }
 
     #[test]
@@ -338,7 +503,10 @@ mod tests {
         let mut connection = Connection::open_in_memory().unwrap();
         migrate(&mut connection).unwrap();
         migrate(&mut connection).unwrap();
-        assert_eq!(read_user_version(&connection).unwrap(), 1);
+        assert_eq!(
+            read_user_version(&connection).unwrap(),
+            MIGRATIONS.len() as u32
+        );
     }
 
     #[test]
@@ -350,7 +518,7 @@ mod tests {
             migrate(&mut connection),
             Err(RepositoryError::SchemaTooNew {
                 found: 99,
-                supported: 1
+                supported: MIGRATIONS.len() as u32
             })
         );
     }
@@ -380,5 +548,50 @@ mod tests {
                       VALUES ('ayni', '2026-11-03', 'X', 1)";
         repo.connection.execute(insert, []).unwrap();
         assert!(repo.connection.execute(insert, []).is_err());
+    }
+
+    // [OGREN] Göç testi: GERÇEK bir eski veritabanı (sürüm 1 şeması ve içinde veri) kurup yeni kodla
+    // açıyoruz. "Boş veritabanında migrasyon çalışıyor" testi bunu yakalamaz: asıl risk, kullanıcının
+    // elindeki dolu eski dosyanın yükseltilirken verisini kaybetmesidir.
+    #[test]
+    fn upgrades_a_populated_version_1_database_without_losing_data() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("eski.db");
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection.execute_batch(MIGRATIONS[0]).unwrap();
+            connection.pragma_update(None, "user_version", 1).unwrap();
+            connection
+                .execute(
+                    "INSERT INTO transactions (fingerprint, date, description, amount_kurus, category)
+                     VALUES ('eski|0', '2026-10-05', 'ESKI KAYIT', -2500, 'Market')",
+                    [],
+                )
+                .unwrap();
+        }
+
+        let repo = SqliteRepository::open(&path).unwrap();
+        assert_eq!(repo.schema_version().unwrap(), MIGRATIONS.len() as u32);
+        let all = repo.find_all().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].description, "ESKI KAYIT");
+        assert_eq!(all[0].amount.kurus(), -2_500);
+        assert_eq!(all[0].original, None);
+    }
+
+    #[test]
+    fn half_filled_original_columns_are_reported_as_corrupt() {
+        let repo = SqliteRepository::open_in_memory().unwrap();
+        repo.connection
+            .execute(
+                "INSERT INTO transactions (fingerprint, date, description, amount_kurus, original_minor)
+                 VALUES ('y', '2026-11-03', 'YARIM', 1, 500)",
+                [],
+            )
+            .unwrap();
+        assert!(matches!(
+            repo.find_all(),
+            Err(RepositoryError::CorruptRecord(_))
+        ));
     }
 }

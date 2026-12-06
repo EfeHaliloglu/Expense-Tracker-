@@ -104,3 +104,28 @@ pub enum BudgetError {
     #[error("'{category}' kategorisi için birden çok limit tanımlı")]
     DuplicateCategory { category: String },
 }
+
+/// Para birimi ve kur işlemlerinin hataları.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CurrencyError {
+    /// Farklı para birimleri toplanmaya çalışıldı (`12,00 USD + 5,00 EUR`).
+    #[error("farklı para birimleri toplanamaz: {left} ve {right}")]
+    Mismatch { left: String, right: String },
+    #[error("tutar taştı (çok büyük)")]
+    Overflow,
+    /// Bu para birimi için, işlem gününden önceki izin verilen sürede hiç kur yok.
+    #[error(
+        "{currency} için {date} tarihinde kullanılabilir kur yok; önce `cuzdan kur guncelle` çalıştırın"
+    )]
+    NoRate { currency: String, date: String },
+    #[error("geçersiz kur: {0:?}")]
+    InvalidRate(String),
+    /// TL'nin kendisi için kur tanımlanamaz (taban para birimi).
+    #[error("TRY taban para birimidir, kuru olamaz")]
+    BaseCurrencyRate,
+}
+
+/// `"USD"` gibi bir metin bilinen bir para birimine çevrilemedi.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("bilinmeyen para birimi: {0:?} (desteklenenler: TRY, USD, EUR, GBP)")]
+pub struct CurrencyParseError(pub String);

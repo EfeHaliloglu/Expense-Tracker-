@@ -22,7 +22,7 @@ pub const WARNING_PERCENT: i128 = 80;
 // [KIYAS] C#'ta enum sayısal değerine göre karşılaştırılır, ama sıra tanımdan değil, açıkça
 // verilen sayıdan gelir ve kolayca bozulur. Rust'ta sıra yalnızca tanım sırasıdır.
 /// Bir kategorinin bütçe durumu, en iyiden en kötüye.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BudgetLevel {
     /// Limitin %80'inin altında.
     Ok,

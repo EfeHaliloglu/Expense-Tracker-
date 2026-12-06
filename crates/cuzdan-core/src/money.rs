@@ -276,7 +276,7 @@ impl<'de> Deserialize<'de> for Money {
 }
 
 /// Sayıyı Türkçe biçimde binlik noktalarla yazar: `1234567` → `"1.234.567"`.
-fn group_thousands(n: u64) -> String {
+pub(crate) fn group_thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, ch) in digits.chars().enumerate() {

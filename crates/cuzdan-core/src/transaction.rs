@@ -3,6 +3,7 @@
 use chrono::NaiveDate;
 
 use crate::category::Category;
+use crate::currency::CurrencyAmount;
 use crate::money::Money;
 
 // [TASARIM] Gelir/gider ayrımı tutarın işaretiyle yapılır: gider negatif, gelir pozitif.
@@ -20,6 +21,10 @@ pub struct Transaction {
     pub amount: Money,
     /// `None`: henüz kategorilenmemiş.
     pub category: Option<Category>,
+    /// Ekstre yabancı para biriminde ise ORİJİNAL tutar (`amount` o günün kuruyla TL karşılığıdır).
+    /// TL işlemlerde `None`. Parmak izi (tekrar yüklemeyi önleme) bu tutardan hesaplanır, çünkü
+    /// kur değişse de aynı ekstre aynı kalmalıdır. Bkz. docs/kararlar/0015.
+    pub original: Option<CurrencyAmount>,
 }
 
 impl Transaction {
@@ -37,7 +42,14 @@ impl Transaction {
             description,
             amount,
             category,
+            original: None,
         }
+    }
+
+    /// Orijinal (yabancı para) tutarı ekler; `amount` TL karşılığı olarak kalır.
+    pub fn with_original(mut self, original: CurrencyAmount) -> Self {
+        self.original = Some(original);
+        self
     }
 
     /// İşlem bir gider mi?
