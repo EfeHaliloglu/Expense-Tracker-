@@ -13,6 +13,8 @@ pub mod money;
 pub mod month;
 pub mod normalize;
 pub mod parser;
+pub mod repository;
 pub mod rules;
+pub mod sqlite;
 pub mod summary;
 pub mod transaction;
