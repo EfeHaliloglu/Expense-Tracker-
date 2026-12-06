@@ -20,7 +20,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M08 — Terminal arayüzü (TUI)
 - [x] M09 — Web API (async)
 - [x] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
-- [ ] M11 — Yayına hazırlık (opsiyonel)
+- [x] M11 — Yayına hazırlık (opsiyonel)
 
 ---
 
@@ -506,3 +506,6 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - M10: TCMB `Unit != 1` (JPY) ve 0 ondalıklı birimler; geçmiş tarihli kur arşivi (`kurlar/YYYYMM/DDMMYYYY.xml`)
 - M10: `.env` dosyasından Telegram ayarlarını okumak (dotenvy); `outbox` desenine geçiş (ADR 0016 seçenek 4)
 - M10: gerçek Ctrl+C sinyaliyle uçtan uca kapanış testi
+- M11: `cargo-dist` ile GitHub Release sayfası, kurulum betiği ve imzalı ikililer; CI'da benchmark karşılaştırması (regresyon uyarısı)
+- M11: diske yazan SQLite ölçümü (fsync dahil); `Category`'yi `Arc<str>` yapıp işlem başına kopyayı kaldırmak (ölçüyle haklı çıkarsa); biçim algılamada yalnızca başlık baytlarını çözmek
+- M11: ilk çalıştırmada `config/` örneklerini OS klasörüne kopyalayan `cuzdan kur-ayar`/`init` komutu

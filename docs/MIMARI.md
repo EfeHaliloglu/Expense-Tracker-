@@ -297,3 +297,11 @@ flowchart LR
 
 Bağımlılık yönü: `cli -> worker, api -> core, import`. Tek bağlantı `Arc<Mutex<R>>` arkasında, depo işi `spawn_blocking`'te (ADR 0014); ağ çağrısı kilitsiz.
 Kararlar: ADR 0015 (para birimi modeli), ADR 0016 (teslim garantisi). Veritabanı: `exchange_rates`, `sent_alerts` tabloları, `transactions.original_*` sütunları.
+
+---
+
+## M11: yayına hazırlık
+
+Mimari değişmedi. Eklenenler: her crate'in `benches/` klasörü (criterion, `harness = false`), `cuzdan-cli/src/paths.rs` (varsayılan yollar: depo içinde
+`config/` ve `data/`, dışında `directories` ile işletim sistemi klasörleri), `.github/workflows/ci.yml` (3 işletim sistemi), kökte `[profile.release]` ve
+`CHANGELOG.md`. Karar: ADR 0017.

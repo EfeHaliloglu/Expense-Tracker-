@@ -132,3 +132,7 @@
 | sahiplenme / geri bırakma | `claim` / `release` | Uyarıyı gönderilmiş olarak atomik işaretleme / gönderilemeyince işareti silme | M10 |
 | en fazla bir kez / en az bir kez | at-most-once / at-least-once | Teslim garantileri: kayıp olabilir ama kopya yok / kopya olabilir ama kayıp yok | M10 |
 | numaralandırma ile dağıtım | enum dispatch | `dyn` yerine enum ile çalışma zamanında uygulama seçmek (`AnyNotifier`) | M10 |
+| karşılaştırmalı ölçüm | benchmark | Kodun süresini tekrarlı ve istatistikle ölçen test (`criterion`) | M11 |
+| bağlantı zamanı en iyileme | LTO (link-time optimization) | Derleyicinin crate sınırlarını aşarak satır içi açması; derleme uzar, kod hızlanabilir | M11 |
+| anlamsal sürümleme | SemVer | `MAJOR.MINOR.PATCH`: uyumsuz / yeni özellik / hata düzeltmesi | M11 |
+| sürekli bütünleştirme | CI (continuous integration) | Her değişiklikte derleme, lint ve testin otomatik çalışması | M11 |
