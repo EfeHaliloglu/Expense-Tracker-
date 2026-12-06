@@ -257,6 +257,18 @@ impl TransactionRepository for SqliteRepository {
         }
     }
 
+    fn set_category(&mut self, id: u32, category: &Category) -> Result<bool, RepositoryError> {
+        // `execute` etkilenen satır sayısını döner: 0 = böyle bir id yok.
+        let changed = self
+            .connection
+            .execute(
+                "UPDATE transactions SET category = ?1 WHERE id = ?2",
+                rusqlite::params![category.name(), id],
+            )
+            .map_err(storage_error)?;
+        Ok(changed > 0)
+    }
+
     fn find_uncategorized(&self) -> Result<Vec<Transaction>, RepositoryError> {
         self.query_transactions(
             "SELECT id, date, description, amount_kurus, category

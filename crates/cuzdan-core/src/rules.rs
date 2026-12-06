@@ -172,6 +172,47 @@ impl RuleSet {
     }
 }
 
+/// Bir açıklamadan, kural kalıbı (`iceren`) olarak önerilecek metni çıkarır: normalize edilmiş
+/// açıklamanın ilk anlamlı kelimesi (en az 3 harf), yoksa açıklamanın tamamı. Kullanıcı
+/// arayüzde bunu düzenleyebilir; öneri yalnızca iyi bir başlangıçtır.
+///
+/// # Örnek
+/// ```
+/// use cuzdan_core::rules::suggest_pattern;
+///
+/// assert_eq!(suggest_pattern("MİGROS ATAŞEHİR"), "migros");
+/// assert_eq!(suggest_pattern("A1 ŞUBE"), "sube");
+/// assert_eq!(suggest_pattern("TL"), "tl");
+/// ```
+pub fn suggest_pattern(description: &str) -> String {
+    let normalized = normalize(description);
+
+    normalized
+        .split_whitespace()
+        .find(|word| word.chars().count() >= 3)
+        .map_or_else(|| normalized.trim().to_string(), str::to_string)
+}
+
+// [DIKKAT] TOML metnini `format!` ile birleştirirken kullanıcı girdisi (`"` ya da `\` içeren bir
+// kalıp) dosyayı BOZABİLİR. Değeri `toml::Value::String(..)` olarak yazdırıyoruz: doğru
+// kaçışları (escape) toml crate'i yapar. Sonucun geçerliliği testte `RuleSet::from_toml_str` ile
+// geri okunarak doğrulanır.
+/// `category` için `pattern` içeren bir `[[kural]]` bloğu üretir (dosyaya eklenmeye hazır).
+/// Kalıp (kırpıldıktan ve normalize edildikten sonra) boşsa `None` döner: boş kalıp HER
+/// açıklamayla eşleşirdi (`RuleError::EmptyPattern`).
+pub fn new_rule_toml(category: &Category, pattern: &str) -> Option<String> {
+    let pattern = pattern.trim();
+    if normalize(pattern).trim().is_empty() {
+        return None;
+    }
+
+    let category_toml = toml::Value::String(category.name().to_string());
+    let pattern_toml = toml::Value::String(pattern.to_string());
+    Some(format!(
+        "[[kural]]\nkategori = {category_toml}\niceren = [{pattern_toml}]\n"
+    ))
+}
+
 // [TASARIM] Ham / doğrulanmış ikili: TOML'dan okunan `RawRule` serde'nin istediği biçimdedir
 // (üç alan da isteğe bağlı) ve henüz hiçbir söz vermez. `into_rule` onu doğrular ve
 // `Rule`'a çevirir; `Rule` ise yalnızca geçerli durumları ifade eder (tam bir eşleştirici,
@@ -286,6 +327,61 @@ fn normalize_patterns(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn suggest_pattern_picks_first_meaningful_word() {
+        assert_eq!(suggest_pattern("MİGROS ATAŞEHİR"), "migros");
+        assert_eq!(suggest_pattern("  ŞOK  MARKET "), "sok");
+        assert_eq!(suggest_pattern("A1 ŞUBE 12"), "sube");
+        assert_eq!(suggest_pattern("TL"), "tl");
+        assert_eq!(suggest_pattern(""), "");
+    }
+
+    #[test]
+    fn new_rule_toml_round_trips_through_the_parser() {
+        let category = Category::new("Eğlence").unwrap();
+        let block = new_rule_toml(&category, " Sinema ").unwrap();
+
+        let set = RuleSet::from_toml_str(&block).unwrap();
+        assert_eq!(set.categorize("CINEMAXIMUM SİNEMA"), Some(&category));
+        assert_eq!(set.categorize("MİGROS"), None);
+    }
+
+    #[test]
+    fn new_rule_toml_escapes_hostile_input() {
+        // Ters bölü karakteri (U+005C) kaynakta çift yazılmasın diye dışarıdan üretiliyor.
+        let backslash = char::from(92_u8);
+        let category_name = format!("A \"B\" {backslash} C");
+        let pattern = format!("x\"y{backslash}z");
+
+        let category = Category::new(&category_name).unwrap();
+        let block = new_rule_toml(&category, &pattern).unwrap();
+
+        // Bozuk kaçış dosyayı okunamaz yapardı; geri okunabiliyor ve değerler korunuyor.
+        let set = RuleSet::from_toml_str(&block).unwrap();
+        assert_eq!(set.len(), 1);
+        assert_eq!(
+            set.categorize(&pattern).map(Category::name),
+            Some(category_name.as_str())
+        );
+    }
+
+    #[test]
+    fn new_rule_toml_refuses_empty_patterns() {
+        let category = Category::new("A").unwrap();
+        assert_eq!(new_rule_toml(&category, ""), None);
+        assert_eq!(new_rule_toml(&category, "   "), None);
+    }
+
+    #[test]
+    fn appended_block_keeps_existing_rules_working() {
+        let existing = "[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n";
+        let block = new_rule_toml(&Category::new("Eğlence").unwrap(), "sinema").unwrap();
+        let combined = format!("{existing}\n{block}");
+
+        let set = RuleSet::from_toml_str(&combined).unwrap();
+        assert_eq!(set.len(), 2);
+    }
+
     use super::*;
     use crate::money::Money;
     use chrono::NaiveDate;

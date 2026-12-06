@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use crate::category::Category;
 use crate::error::RepositoryError;
 use crate::fingerprint::fingerprints;
 use crate::month::YearMonth;
@@ -43,6 +44,13 @@ pub trait TransactionRepository {
 
     /// Kategorisi olmayan işlemler, (tarih, id) sırasıyla.
     fn find_uncategorized(&self) -> Result<Vec<Transaction>, RepositoryError>;
+
+    /// `id`'li işlemin kategorisini değiştirir (elle kategori atama, M08). İşlem bulunduysa
+    /// `true`, böyle bir `id` yoksa `false` döner; yokluk hata değildir.
+    ///
+    /// Yalnızca kategori değişir: parmak izi (tarih, açıklama, tutar) aynı kalır, bu yüzden
+    /// aynı ekstreyi yeniden içe aktarmak işlemi YENİDEN eklemez.
+    fn set_category(&mut self, id: u32, category: &Category) -> Result<bool, RepositoryError>;
 }
 
 // [OGREN] GENERİK FONKSİYON ve TRAIT SINIRI (trait bound): `R: TransactionRepository`
@@ -151,6 +159,20 @@ impl TransactionRepository for InMemoryRepository {
 
     fn find_all(&self) -> Result<Vec<Transaction>, RepositoryError> {
         Ok(sorted_by_date_and_id(self.stored.clone()))
+    }
+
+    fn set_category(&mut self, id: u32, category: &Category) -> Result<bool, RepositoryError> {
+        // `iter_mut().find(..)`: değiştirilebilir ödünç; bulunan elemanın alanını yerinde değiştiririz.
+        match self.stored.iter_mut().find(|t| t.id == id) {
+            Some(transaction) => {
+                // [OGREN] `Some(category.clone())`: depo kategorinin KENDİ kopyasını saklar.
+                // Parametre ödünç (`&Category`) geldiği için sahipliği alamayız; saklamak için
+                // kopya şart (ucuz: kısa bir `String`).
+                transaction.category = Some(category.clone());
+                Ok(true)
+            }
+            None => Ok(false),
+        }
     }
 
     fn find_by_month(&self, month: YearMonth) -> Result<Vec<Transaction>, RepositoryError> {

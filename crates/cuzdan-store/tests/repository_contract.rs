@@ -201,6 +201,59 @@ fn import_service_categorizes_before_saving<R: TransactionRepository>(repo: &mut
     assert_eq!((again.inserted, again.skipped), (0, 1));
 }
 
+fn set_category_updates_only_the_category<R: TransactionRepository>(repo: &mut R) {
+    repo.save_many(&[nov(3, "MİGROS", -100), nov(4, "BİLİNMEYEN", -200)])
+        .unwrap();
+    let unknown_id = repo.find_uncategorized().unwrap()[0].id;
+    let market = Category::new("Market").unwrap();
+
+    assert!(repo.set_category(unknown_id, &market).unwrap());
+
+    let all = repo.find_all().unwrap();
+    let changed = all.iter().find(|t| t.id == unknown_id).unwrap();
+    assert_eq!(changed.category, Some(market.clone()));
+    // Başka alanlar aynı kaldı.
+    assert_eq!(changed.amount, Money::from_kurus(-100));
+    assert_eq!(changed.description, "MİGROS");
+    assert_eq!(repo.find_uncategorized().unwrap().len(), 1);
+
+    // Kategori yeniden değiştirilebilir.
+    let food = Category::new("Yeme-İçme").unwrap();
+    assert!(repo.set_category(unknown_id, &food).unwrap());
+    assert_eq!(
+        repo.find_all()
+            .unwrap()
+            .iter()
+            .find(|t| t.id == unknown_id)
+            .unwrap()
+            .category,
+        Some(food)
+    );
+}
+
+fn set_category_on_missing_id_reports_false_and_changes_nothing<R: TransactionRepository>(
+    repo: &mut R,
+) {
+    repo.save_many(&[nov(3, "A", -100)]).unwrap();
+    let market = Category::new("Market").unwrap();
+
+    assert!(!repo.set_category(9_999, &market).unwrap());
+    assert_eq!(repo.find_uncategorized().unwrap().len(), 1);
+}
+
+fn recategorized_transaction_is_not_imported_again<R: TransactionRepository>(repo: &mut R) {
+    let statement = vec![nov(3, "BİLİNMEYEN", -100)];
+    repo.save_many(&statement).unwrap();
+    let id = repo.find_all().unwrap()[0].id;
+    repo.set_category(id, &Category::new("Market").unwrap())
+        .unwrap();
+
+    // Parmak izi kategoriye bağlı değil: aynı ekstre yine "zaten var" sayılır.
+    let again = repo.save_many(&statement).unwrap();
+    assert_eq!((again.inserted, again.skipped), (0, 1));
+    assert_eq!(repo.find_all().unwrap().len(), 1);
+}
+
 // [OGREN] `macro_rules!` bildirimsel (declarative) bir makrodur: derleme zamanında kod şablonu
 // üretir. Burada her sözleşme fonksiyonu için bir `#[test]` yazmak yerine, depoyu üreten ifadeyi
 // (`$make`) alıp hepsini bir kerede üretiyoruz. Test çıktısında `memory::...` ve `sqlite::...`
@@ -245,6 +298,18 @@ macro_rules! repository_contract_tests {
             #[test]
             fn preserves_turkish_text_and_extreme_amounts() {
                 super::preserves_turkish_text_and_extreme_amounts(&mut $make);
+            }
+            #[test]
+            fn set_category_updates_only_the_category() {
+                super::set_category_updates_only_the_category(&mut $make);
+            }
+            #[test]
+            fn set_category_on_missing_id_reports_false_and_changes_nothing() {
+                super::set_category_on_missing_id_reports_false_and_changes_nothing(&mut $make);
+            }
+            #[test]
+            fn recategorized_transaction_is_not_imported_again() {
+                super::recategorized_transaction_is_not_imported_again(&mut $make);
             }
             #[test]
             fn saving_nothing_is_fine() {
