@@ -233,3 +233,35 @@ Veri akışı tek yönlüdür: tuş → `Event` → `update(state, event) -> sta
 bir `Event` olur → `render(&state)`. Terminale yalnızca `app` ve `terminal` dokunur.
 
 Crate tablosuna ekleme: `cuzdan-tui` (core, ratatui; **depo/IO adaptörü yok**). Bağımlılık yönü: `cli → tui → core`.
+
+## M09: HTTP API (async)
+
+Üçüncü giriş yüzü: `cuzdan-api`. `cuzdan-cli` `api` alt komutuyla gerçek SQLite deposunu verip sunucuyu başlatır. API de
+yalnızca çekirdeği ve depo PORT'unu bilir; async dünya `cuzdan-api` içinde kalır (`cuzdan-core`, `cuzdan-tui`
+ve CLI'nin diğer komutları `tokio` içermez; `cargo tree` ile doğrulandı).
+
+```mermaid
+flowchart LR
+    CLI["cuzdan-cli: api komutu"] -->|"serve_blocking(router)"| SRV
+    subgraph API["cuzdan-api"]
+        SRV["server: tokio runtime, kibar kapanış"]
+        AUTH["auth: x-api-key middleware"]
+        H["handlers: extractor, JSON"]
+        S["service: iş mantığı (senkron)"]
+        ST["state: ApiState, run_blocking (spawn_blocking + Mutex)"]
+        SRV --> AUTH --> H
+        H -->|"doğrulanmış girdi"| ST
+        ST -->|"bloklama havuzunda"| S
+        H -.->|"hata"| ERR["error: ServiceError -> HTTP durum kodu"]
+    end
+    S -->|"find_by_month, save_many"| PORT{{"core: TransactionRepository"}}
+    S --> CORE["core: MonthlyReport, Budget, RuleSet"]
+    S --> IMP["import: FormatRegistry (Send + Sync)"]
+    STO["cuzdan-store: SQLite"] -.->|"gerçekleştirir"| PORT
+```
+
+İstek yaşam döngüsü: bağlantı → `require_api_key` → handler (girdiyi ayrıştır/doğrula) → `run_blocking` (kilidi al, senkron servis
+fonksiyonunu çalıştır) → DTO'ya çevir → JSON. Hata `ApiError` olarak döner ve `IntoResponse` durum koduna çevirir (ADR 0014).
+
+Crate tablosuna ekleme: `cuzdan-api` (core, import, axum, tokio, serde; depo/SQLite'ı bilmez, `R: TransactionRepository` generic).
+Bağımlılık yönü: `cli → api → core, import`. Test: `dev-dependencies` içinde `cuzdan-store` (yalnızca gerçek depoyla eşzamanlılık testi için).

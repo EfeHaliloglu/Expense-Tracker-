@@ -106,3 +106,16 @@
 | ham mod | raw mode | Terminalin tuşları satır beklemeden ve yansıtmadan ilettiği mod | M08 |
 | alternatif ekran | alternate screen | TUI için ayrılan, çıkınca eski ekranı geri getiren terminal tamponu | M08 |
 | iyimser güncelleme | optimistic update | Sonucu beklemeden ekranı güncelleyip hata olursa geri eşitlemek | M08 |
+| gelecek değer | Future | Henüz bitmemiş bir işin değeri; Rust'ta TEMBELDİR, `.await` edilene/poll edilene kadar çalışmaz | M09 |
+| çalışma zamanı | runtime (tokio) | Future'ları iş parçacığı havuzunda süren kütüphane; standart kütüphanede yoktur | M09 |
+| bloklama havuzu | blocking pool (`spawn_blocking`) | Bloklayan senkron işin async işçileri tıkamadan çalıştırıldığı ayrı iş parçacığı havuzu | M09 |
+| Send | Send | Değerin başka bir iş parçacığına TAŞINABİLDİĞİNİ söyleyen işaretçi trait | M09 |
+| Sync | Sync | `&T`'nin iş parçacıkları arasında PAYLAŞILABİLDİĞİNİ söyleyen işaretçi trait | M09 |
+| üst-trait | supertrait | `trait A: B` ile bir trait'in başka bir trait'i şart koşması | M09 |
+| `'static` sınırı | `'static` bound | Tipin kısa ömürlü ödünç içermemesi; "sonsuza kadar yaşar" demek değildir | M09 |
+| paylaşımlı sahiplik | shared ownership (`Arc`) | Atomik sayaçlı, iş parçacığı güvenli referans sayımı; `Arc::clone` yalnızca sayacı artırır | M09 |
+| çıkarıcı | extractor | Handler parametresinin istekten (yol, sorgu, gövde, durum) değer çıkarması | M09 |
+| ara katman | middleware | İstek handler'a ulaşmadan önce çalışıp isteği geçirebilen ya da reddedebilen katman | M09 |
+| veri aktarım nesnesi | DTO (data transfer object) | Dış sözleşmeyi (JSON) alan modelinden ayıran, yalnızca taşımaya yarayan tip | M09 |
+| kibar kapanış | graceful shutdown | Yeni isteği almayı bırakıp süren istekleri bitirerek kapanmak | M09 |
+| sabit zamanlı karşılaştırma | constant-time comparison | Süresi içeriğe bağlı olmayan karşılaştırma (zamanlama saldırısına karşı) | M09 |

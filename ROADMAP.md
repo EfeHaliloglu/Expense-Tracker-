@@ -18,7 +18,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M06 — Excel ve çoklu banka biçimi
 - [x] M07 — Workspace ve hexagonal mimari
 - [x] M08 — Terminal arayüzü (TUI)
-- [ ] M09 — Web API (async)
+- [x] M09 — Web API (async)
 - [ ] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
 - [ ] M11 — Yayına hazırlık (opsiyonel)
 
@@ -494,3 +494,8 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - `change_text` (yüzde değişim yazısı) `cuzdan-cli` ve `cuzdan-tui`'de tekrarlı: `Percent` üzerine ortak bir yere taşı (ADR 0013 sınır 2)
 - TUI: arama sonucunda eşleşen kısmı vurgulama; kategori otomatik tamamlama; geri alma (undo); mouse desteği
 - TUI için ConPTY/pty tabanlı gerçek-terminal duman testi (ADR 0013 sınır 1)
+- API: `multipart/form-data` ile tarayıcıdan dosya yükleme; `/ice-aktar`'ı "içe aktarma işi" kaynağı olarak modellemek (`POST /ice-aktarmalar`, `GET /ice-aktarmalar/{id}`)
+- API: OpenAPI/Swagger şeması üretmek (utoipa); istek hızı sınırı (tower-governor); istek kimliği (request id) ve `tower-http` TraceLayer
+- API: bağlantı havuzu + WAL ile paralel okuma (ADR 0014 sınır 1); anahtar döndürme; TLS için rustls
+- API: `.env` dosyasından `CUZDAN_API_KEY` okumak (dotenvy); `PATCH /islemler/{id}` ile kategori güncelleme (`set_category` portu hazır)
+- Kategori/kural dosyasını (`kurallar.toml`) çalışırken yeniden yükleme (API ve TUI için)

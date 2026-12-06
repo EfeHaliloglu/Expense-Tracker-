@@ -17,6 +17,7 @@ cargo run -- rapor --ay 2026-11
 cargo run -- butce
 cargo run -- islemler --kategori market
 cargo run -- tui        # etkileşimli arayüz (gerçek bir terminal gerekir)
+CUZDAN_API_KEY=gizli cargo run -- api   # HTTP API, http://127.0.0.1:3000
 cargo test
 ```
 
@@ -26,6 +27,40 @@ Hata ayıklamak için `RUST_LOG=debug cargo run -- ice-aktar ...` (günlük stde
 
 ## Yapı
 
-Cargo workspace, beş crate (`crates/`): `cuzdan-core` (alan modeli, kurallar, rapor; IO yok), `cuzdan-import` (CSV/Excel okuyucuları), `cuzdan-store` (SQLite), `cuzdan-tui` (etkileşimli terminal arayüzü) ve `cuzdan-cli` (komutlar ve terminal çıktısı). Ayrıntı: `docs/MIMARI.md`. `config/` ve `tests/fixtures/` depo kökünde durur.
+Cargo workspace, altı crate (`crates/`): `cuzdan-core` (alan modeli, kurallar, rapor; IO yok), `cuzdan-import` (CSV/Excel okuyucuları), `cuzdan-store` (SQLite), `cuzdan-tui` (etkileşimli terminal arayüzü), `cuzdan-api` (axum + tokio JSON API) ve `cuzdan-cli` (komutlar ve terminal çıktısı). Ayrıntı: `docs/MIMARI.md`. `config/` ve `tests/fixtures/` depo kökünde durur.
 
 Gerçek ekstreler `data/` klasöründe durur ve git'e girmez.
+
+## HTTP API
+
+`cuzdan api` bir JSON API sunar. Anahtar **komut satırından değil** `CUZDAN_API_KEY` ortam değişkeninden okunur ve her istekte `x-api-key` başlığıyla gönderilir (`/saglik` hariç). Varsayılan adres `127.0.0.1:3000` (yalnızca bu makine); HTTP şifresizdir, ağa açacaksan TLS sonlandıran bir ters vekil kullan.
+
+```bash
+export CUZDAN_API_KEY=gizli-bir-anahtar
+cargo run -- api &
+
+H="x-api-key: $CUZDAN_API_KEY"
+curl localhost:3000/saglik                                    # {"durum":"ok"}
+
+# Ekstre yükle (gövde = ham dosya; biçim verilmezse algılanır)
+curl -X POST -H "$H" --data-binary @tests/fixtures/ornek_borc_alacak.csv \
+     "localhost:3000/ice-aktar?bicim=ornek-borc-alacak"
+
+# Excel için dosya adını da ver
+curl -X POST -H "$H" --data-binary @ekstre.xlsx \
+     "localhost:3000/ice-aktar?bicim=ornek-excel&dosya_adi=ekstre.xlsx"
+
+curl -H "$H" "localhost:3000/islemler?ay=2026-11&kategori=market&sayfa=1&boyut=20"
+curl -H "$H" localhost:3000/rapor/2026-11                     # toplamlar + kategoriler + bütçe
+curl -H "$H" "localhost:3000/butce?ay=2026-11"                # ay verilmezse en son ay
+```
+
+| Uç nokta | Açıklama | Başarısızlık |
+|---|---|---|
+| `GET /saglik` | Anahtarsız canlılık denetimi | |
+| `GET /islemler` | `ay`, `kategori`, `sayfa` (1'den), `boyut` (1–200, varsayılan 50) | 400 geçersiz parametre |
+| `GET /rapor/{ay}` | Aylık rapor ve bütçe durumu | 400 geçersiz ay, 404 o ay işlem yok |
+| `GET /butce` | Bütçe durumu (`ay` isteğe bağlı) | 404 veritabanı boş |
+| `POST /ice-aktar` | Ekstre yükle (`bicim`, `dosya_adi`; en çok 10 MiB) | 400 boş/bilinmeyen biçim, 413 büyük, 422 tanınmadı |
+
+Para alanları `{"kurus": -24580, "metin": "-245,80 ₺"}` biçimindedir (makine için tam sayı kuruş). Hatalar `{"hata": {"kod": "...", "mesaj": "..."}}`.
