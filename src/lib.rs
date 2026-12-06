@@ -11,5 +11,6 @@ pub mod format;
 pub mod money;
 pub mod normalize;
 pub mod parser;
+pub mod rules;
 pub mod summary;
 pub mod transaction;

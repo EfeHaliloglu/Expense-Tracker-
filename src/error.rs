@@ -94,3 +94,34 @@ pub enum CategoryError {
     #[error("kategori adı boş olamaz")]
     Empty,
 }
+
+/// `config/kurallar.toml` okunurken oluşan hatalar. `index`, dosyadaki kuralın 1'den başlayan sırasıdır.
+// `Eq` türetilemez: `regex::Error` yalnızca `PartialEq` uygular (bkz. docs/ogrenme/M03, derleyici günlüğü).
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum RuleError {
+    #[error("kural dosyası geçersiz: {0}")]
+    Toml(#[from] toml::de::Error),
+    #[error("kural {index}: {source}")]
+    InvalidCategory {
+        index: usize,
+        #[source]
+        source: CategoryError,
+    },
+    #[error("kural {index} ('{category}'): iceren, baslar ya da regex alanlarından biri gerekli")]
+    NoMatcher { index: usize, category: String },
+    #[error(
+        "kural {index} ('{category}'): iceren, baslar ve regex birlikte yazılamaz, yalnızca biri"
+    )]
+    MultipleMatchers { index: usize, category: String },
+    #[error(
+        "kural {index} ('{category}'): kalıp listesi boş ya da boş kalıp içeriyor (her şeyle eşleşirdi)"
+    )]
+    EmptyPattern { index: usize, category: String },
+    #[error("kural {index} ('{category}'): regex geçersiz: {source}")]
+    InvalidRegex {
+        index: usize,
+        category: String,
+        #[source]
+        source: regex::Error,
+    },
+}

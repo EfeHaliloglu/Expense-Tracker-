@@ -1,0 +1,63 @@
+# Kategori kuralları. Her [[kural]] bloğu bir kategori ve BİR eşleşme türü içerir:
+#   iceren = ["a", "b"]   açıklama bunlardan HERHANGİ BİRİNİ içeriyorsa eşleşir
+#   baslar = ["a", "b"]   açıklama bunlardan biriyle BAŞLIYORSA eşleşir
+#   regex  = '...'        açıklama düzenli ifadeye uyuyorsa eşleşir
+#
+# Eşleştirme harf duyarsızdır ve Türkçe harfleri ASCII'ye indirger (normalize):
+#   MİGROS, Migros, migros hepsi "migros" olur; Ş→s, Ğ→g, ı/İ/I→i, Ö→o, Ü→u, Ç→c.
+#   - iceren/baslar kalıplarını istediğin gibi yazabilirsin; onlar da normalize edilir.
+#   - regex kalıbı normalize EDİLMEZ (\d gibi kaçışlar bozulmasın diye): küçük harfli ve
+#     ASCII yaz, örneğin 'sok' yazılır, 'ŞOK' yazılmaz. Kalıbı tek tırnakla yaz ('...'),
+#     böylece ters bölü (\) çiftlenmek zorunda kalmaz.
+#
+# oncelik: büyük sayı önce denenir. Yazılmazsa 0. Aynı önceliğe sahip kurallarda dosyada
+# önce yazılan kazanır. İlk eşleşen kural kategoriyi belirler, sonrakilere bakılmaz.
+#
+# [DIKKAT] "iceren" alt dizgi arar: "sok" kelimesi "sokak" içinde de geçer. Kısa ve
+# belirsiz kelimeler için regex ve kelime sınırı (\b) kullan.
+
+# KAHVECİ ŞOK gibi açıklamalarda "şok" Market'e de uyar; bu kural önce denenir (oncelik 20).
+[[kural]]
+kategori = "Yeme-İçme"
+oncelik = 20
+iceren = ["kahve", "kafe", "lokanta", "restoran", "cafe"]
+
+[[kural]]
+kategori = "Market"
+oncelik = 10
+iceren = ["migros", "a101", "market"]
+
+[[kural]]
+kategori = "Market"
+oncelik = 10
+regex = '\b(bim|sok)\b'
+
+[[kural]]
+kategori = "Ulaşım"
+oncelik = 10
+iceren = ["akbil", "istanbul kart", "taksi", "otobus kart"]
+
+[[kural]]
+kategori = "Faturalar"
+oncelik = 10
+iceren = ["iski", "elektrik", "dogalgaz", "turkcell"]
+
+[[kural]]
+kategori = "Abonelikler"
+oncelik = 10
+iceren = ["netflix", "spotify"]
+
+[[kural]]
+kategori = "Sağlık"
+oncelik = 10
+iceren = ["eczane", "hastane"]
+
+[[kural]]
+kategori = "Eğlence"
+oncelik = 10
+iceren = ["sinema", "tiyatro"]
+
+[[kural]]
+kategori = "Maaş"
+oncelik = 10
+baslar = ["maas"]
