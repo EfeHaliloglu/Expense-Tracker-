@@ -18,3 +18,12 @@ tracing.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+# [OGREN] `harness = false`: Cargo'nun varsayılan test koşucusu yerine criterion'ın kendi `main`'i
+# çalışır (istatistik, ısınma ve karşılaştırma ona ait). `cargo bench` bunu çalıştırır.
+[[bench]]
+name = "report"
+harness = false

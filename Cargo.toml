@@ -25,7 +25,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 
@@ -44,6 +44,8 @@ ratatui = "0.30.2"
 rusqlite = "0.43.0"
 serde = { version = "1.0.229", features = ["derive"] }
 tempfile = "3.27.0"
+directories = "6.0.0"
+criterion = "0.8.2"
 thiserror = "2.0.21"
 toml = "1.2.3"
 tracing = "0.1.44"
@@ -65,3 +67,12 @@ unsafe_code = "forbid"
 unwrap_used = "deny"
 dbg_macro = "deny"
 todo = "deny"
+
+# [TASARIM] Sürüm profili M11'de ÖLÇÜLEREK ayarlandı (docs/kararlar/0017). `lto = "thin"` crate sınırlarında
+# satır içi açmaya izin verir, `codegen-units = 1` derleyiciye tüm crate'i bir bütün olarak görme şansı verir;
+# bedeli daha uzun derleme süresidir. `strip` ikili boyutunu küçültür. `panic = "abort"` KULLANILMADI:
+# test/bench ve `spawn_blocking` panik yakalama davranışını değiştirirdi.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
