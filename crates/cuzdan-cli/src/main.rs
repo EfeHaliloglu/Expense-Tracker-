@@ -79,6 +79,15 @@ enum Command {
         #[arg(long = "ayarlar", default_value = "config/butce.toml")]
         budget: PathBuf,
     },
+    /// Etkileşimli terminal arayüzünü açar: özet, işlem listesi, kategorisizler ve elle kategori atama.
+    Tui {
+        /// Yeni kuralların ekleneceği kural dosyası.
+        #[arg(long = "kurallar", default_value = "config/kurallar.toml")]
+        rules: PathBuf,
+        /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
+        #[arg(long = "butce", default_value = "config/butce.toml")]
+        budget: PathBuf,
+    },
     /// Tanımlı ekstre biçimlerini (CSV ve Excel) listeler.
     Bicimler {
         /// Biçim tanımlarının bulunduğu TOML dosyası.
@@ -131,6 +140,7 @@ fn main() -> Result<()> {
             rules,
         } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
         Command::Bicimler { config } => run_formats(&config)?,
+        Command::Tui { rules, budget } => run_tui(&cli.db, &rules, &budget)?,
         Command::Rapor { month } => run_report(&cli.db, month)?,
         Command::Butce { month, budget } => run_budget(&cli.db, month, &budget)?,
         Command::Islemler { category, month } => {
@@ -352,6 +362,26 @@ fn load_registry(config_path: impl AsRef<Path>) -> Result<FormatRegistry> {
     )?)
 }
 
+fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> {
+    let mut repo = open_existing_repository(db_path)?;
+
+    // Bütçe dosyası isteğe bağlıdır; yoksa özet ekranı bütçe bölümünü göstermez.
+    let budget = if budget_path.exists() {
+        let text = fs::read_to_string(budget_path)
+            .with_context(|| format!("bütçe dosyası okunamadı: {}", budget_path.display()))?;
+        Budget::from_toml_str(&text)?
+    } else {
+        Budget::default()
+    };
+
+    let config = cuzdan_tui::TuiConfig {
+        rules_path: rules_path.to_path_buf(),
+        budget,
+    };
+    cuzdan_tui::run(&mut repo, &config)?;
+    Ok(())
+}
+
 fn run_formats(config_path: &Path) -> Result<()> {
     let registry = load_registry(config_path)?;
     print!("{}", render_formats(&registry.infos()));
@@ -495,6 +525,18 @@ mod tests {
 
         let cli = Cli::try_parse_from(["cuzdan", "bicimler"]).unwrap();
         assert!(matches!(cli.command, Command::Bicimler { .. }));
+    }
+
+    #[test]
+    fn tui_subcommand_has_config_defaults() {
+        let cli = Cli::try_parse_from(["cuzdan", "tui"]).unwrap();
+        match cli.command {
+            Command::Tui { rules, budget } => {
+                assert_eq!(rules, PathBuf::from("config/kurallar.toml"));
+                assert_eq!(budget, PathBuf::from("config/butce.toml"));
+            }
+            _ => panic!("tui ayrıştırılamadı"),
+        }
     }
 
     #[test]

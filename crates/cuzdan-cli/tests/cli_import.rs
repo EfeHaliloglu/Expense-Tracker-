@@ -231,3 +231,52 @@ fn logs_go_to_stderr_only_when_rust_log_is_set() {
     // Gizlilik: açıklama gibi ekstre içeriği günlüğe girmez.
     assert!(!stderr.contains("MİGROS"), "{stderr}");
 }
+
+// ---- M08: TUI --------------------------------------------------------------------------------
+
+#[test]
+fn tui_refuses_to_start_without_an_interactive_terminal() {
+    // Test çalıştırıcısı çıktıyı boruya yönlendirir: terminal DEĞİL. TUI ham moda geçmeye
+    // çalışıp terminali bozmak yerine anlaşılır bir hata vermeli.
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("t.db");
+    let import = cuzdan_command()
+        .args([
+            "ice-aktar",
+            "tests/fixtures/ornek_borc_alacak.csv",
+            "--bicim",
+            "ornek-borc-alacak",
+            "--db",
+        ])
+        .arg(&db)
+        .output()
+        .unwrap();
+    assert!(import.status.success());
+
+    let output = cuzdan_command()
+        .arg("tui")
+        .arg("--db")
+        .arg(&db)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!output.status.success());
+    assert!(err.contains("etkileşimli bir terminal gerekir"), "{err}");
+    // Terminal kaçış dizisi (alternatif ekran açma) basılmamış olmalı.
+    assert!(!String::from_utf8_lossy(&output.stdout).contains('\u{1b}'));
+}
+
+#[test]
+fn tui_fails_clearly_when_database_is_missing() {
+    let dir = tempdir().unwrap();
+    let output = cuzdan_command()
+        .arg("tui")
+        .arg("--db")
+        .arg(dir.path().join("yok.db"))
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("veritabanı bulunamadı"));
+}
