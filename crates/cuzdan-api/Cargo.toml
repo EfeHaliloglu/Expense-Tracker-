@@ -1,0 +1,27 @@
+[package]
+name = "cuzdan-api"
+description = "Cüzdan HTTP API'si: axum + tokio ile JSON uç noktaları, API anahtarı koruması."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cuzdan-core.workspace = true
+cuzdan-import.workspace = true
+axum = "0.8.9"
+serde.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal"] }
+tracing.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+cuzdan-store.workspace = true
+http-body-util = "0.1.5"
+serde_json = "1.0.156"
+tempfile.workspace = true
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5.3", features = ["util"] }
+
+[lints]
+workspace = true
