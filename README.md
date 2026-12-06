@@ -16,6 +16,9 @@ cargo run -- bicimler
 cargo run -- rapor --ay 2026-11
 cargo run -- butce
 cargo run -- islemler --kategori market
+cargo run -- kur guncelle   # TCMB günlük kurları (yabancı para ekstresi için gerekli)
+cargo run -- kur goster
+cargo run -- servis          # arka plan: kur yenileme + bütçe uyarısı + bildirim (Ctrl+C ile durur)
 cargo run -- tui        # etkileşimli arayüz (gerçek bir terminal gerekir)
 CUZDAN_API_KEY=gizli cargo run -- api   # HTTP API, http://127.0.0.1:3000
 cargo test
@@ -27,9 +30,15 @@ Hata ayıklamak için `RUST_LOG=debug cargo run -- ice-aktar ...` (günlük stde
 
 ## Yapı
 
-Cargo workspace, altı crate (`crates/`): `cuzdan-core` (alan modeli, kurallar, rapor; IO yok), `cuzdan-import` (CSV/Excel okuyucuları), `cuzdan-store` (SQLite), `cuzdan-tui` (etkileşimli terminal arayüzü), `cuzdan-api` (axum + tokio JSON API) ve `cuzdan-cli` (komutlar ve terminal çıktısı). Ayrıntı: `docs/MIMARI.md`. `config/` ve `tests/fixtures/` depo kökünde durur.
+Cargo workspace, yedi crate (`crates/`): `cuzdan-core` (alan modeli, kurallar, rapor; IO yok), `cuzdan-import` (CSV/Excel okuyucuları), `cuzdan-store` (SQLite), `cuzdan-tui` (etkileşimli terminal arayüzü), `cuzdan-api` (axum + tokio JSON API), `cuzdan-worker` (kur servisi, bildirimler, zamanlanmış işler) ve `cuzdan-cli` (komutlar ve terminal çıktısı). Ayrıntı: `docs/MIMARI.md`. `config/` ve `tests/fixtures/` depo kökünde durur.
 
 Gerçek ekstreler `data/` klasöründe durur ve git'e girmez.
+
+## Döviz ve bildirimler
+
+`config/bicimler.toml` içindeki `ornek-usd` gibi bir biçim `currency = "USD"` ile yabancı para ekstresi tanımlar. İçe aktarmadan önce `cuzdan kur guncelle` ile TCMB kurlarını indir; tutarlar işlem gününün (en çok 10 gün öncesinin) döviz satış kuruyla TL'ye çevrilir, orijinal tutar parantez içinde görünür. Kur yoksa hiçbir işlem kaydedilmez.
+
+`cuzdan servis` kurları günde, bütçeyi saatte bir yeniler (`--kur-saat`, `--butce-dakika`). Telegram bildirimi için ortam değişkenleri: `CUZDAN_TELEGRAM_TOKEN` ve `CUZDAN_TELEGRAM_CHAT_ID` (yoksa uyarılar yalnızca günlüğe yazılır). Aynı uyarı (ay, kategori, seviye) bir kez gönderilir. Token'ı asla komut satırına yazma ya da commit'leme.
 
 ## HTTP API
 

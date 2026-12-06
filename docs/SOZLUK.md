@@ -119,3 +119,16 @@
 | veri aktarım nesnesi | DTO (data transfer object) | Dış sözleşmeyi (JSON) alan modelinden ayıran, yalnızca taşımaya yarayan tip | M09 |
 | kibar kapanış | graceful shutdown | Yeni isteği almayı bırakıp süren istekleri bitirerek kapanmak | M09 |
 | sabit zamanlı karşılaştırma | constant-time comparison | Süresi içeriğe bağlı olmayan karşılaştırma (zamanlama saldırısına karşı) | M09 |
+| taban para birimi | base currency | Raporların ve toplamların ifade edildiği para birimi (bizde TL); yabancı tutarlar buna çevrilir | M10 |
+| kur | exchange rate | Bir yabancı birimin TL karşılığı; `Rate` mikro-TL tamsayıdır | M10 |
+| geri çekilmeli yeniden deneme | exponential backoff | Her başarısızlıktan sonra bekleme süresini katlayarak (1, 2, 4 sn...) yeniden denemek | M10 |
+| geçici / kalıcı hata | transient / permanent error | Tekrar denenince düzelebilecek (ağ, 5xx) ya da düzelmeyecek (404, 401) hata | M10 |
+| kanal | channel (`mpsc`) | Çok üreticili tek tüketicili mesaj kuyruğu; görevler arası iletişim | M10 |
+| geri basınç | backpressure | Dolu kanalda üreticinin beklemesi; tüketici aşılmaz, bellek şişmez | M10 |
+| iptal belirteci | `CancellationToken` | "Kapanın" sinyalini görevlere dağıtan paylaşılabilir bayrak | M10 |
+| `select!` | `tokio::select!` | Birden çok async işten ilk bitenini seçen makro, diğerlerini bırakır | M10 |
+| iş kümesi | `JoinSet` | Yaşatılan görevleri toplu bekleyen ve sonuçlarını veren koleksiyon | M10 |
+| idempotent | idempotent | Birden çok kez uygulanınca bir kez uygulanmışla aynı sonucu veren işlem | M10 |
+| sahiplenme / geri bırakma | `claim` / `release` | Uyarıyı gönderilmiş olarak atomik işaretleme / gönderilemeyince işareti silme | M10 |
+| en fazla bir kez / en az bir kez | at-most-once / at-least-once | Teslim garantileri: kayıp olabilir ama kopya yok / kopya olabilir ama kayıp yok | M10 |
+| numaralandırma ile dağıtım | enum dispatch | `dyn` yerine enum ile çalışma zamanında uygulama seçmek (`AnyNotifier`) | M10 |

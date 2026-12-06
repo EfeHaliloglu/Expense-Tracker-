@@ -19,7 +19,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M07 — Workspace ve hexagonal mimari
 - [x] M08 — Terminal arayüzü (TUI)
 - [x] M09 — Web API (async)
-- [ ] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
+- [x] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
 - [ ] M11 — Yayına hazırlık (opsiyonel)
 
 ---
@@ -499,3 +499,10 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - API: bağlantı havuzu + WAL ile paralel okuma (ADR 0014 sınır 1); anahtar döndürme; TLS için rustls
 - API: `.env` dosyasından `CUZDAN_API_KEY` okumak (dotenvy); `PATCH /islemler/{id}` ile kategori güncelleme (`set_category` portu hazır)
 - Kategori/kural dosyasını (`kurallar.toml`) çalışırken yeniden yükleme (API ve TUI için)
+- M10: e-posta `Notifier` adaptörü (ROADMAP alıştırması); birden çok kanal için `AlertKey`'e kanal adı
+- M10: geri çekilmeye jitter (rastgele sapma) eklemek; `broadcast` kanalıyla birden çok abone
+- M10: TUI'de yabancı para orijinal tutarını göstermek; `api --worker` ile API ve servisi tek süreçte çalıştırmak
+- M10: bankanın verdiği TL karşılığı sütununu (`reference` benzeri) kurdan önce kullanmak; satır başına para birimi; kur düzelince eski işlemleri yeniden hesaplamak
+- M10: TCMB `Unit != 1` (JPY) ve 0 ondalıklı birimler; geçmiş tarihli kur arşivi (`kurlar/YYYYMM/DDMMYYYY.xml`)
+- M10: `.env` dosyasından Telegram ayarlarını okumak (dotenvy); `outbox` desenine geçiş (ADR 0016 seçenek 4)
+- M10: gerçek Ctrl+C sinyaliyle uçtan uca kapanış testi

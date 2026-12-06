@@ -265,3 +265,35 @@ fonksiyonunu çalıştır) → DTO'ya çevir → JSON. Hata `ApiError` olarak d�
 
 Crate tablosuna ekleme: `cuzdan-api` (core, import, axum, tokio, serde; depo/SQLite'ı bilmez, `R: TransactionRepository` generic).
 Bağımlılık yönü: `cli → api → core, import`. Test: `dev-dependencies` içinde `cuzdan-store` (yalnızca gerçek depoyla eşzamanlılık testi için).
+
+---
+
+## M10: çoklu para birimi, kur servisi ve bildirimler
+
+Yeni crate: `cuzdan-worker` (async; core, tokio, reqwest, quick-xml). Çekirdek yine `tokio`/`reqwest` içermez. Yabancı para içe aktarımı CLI ve API'de
+aynı yoldan geçer: ayrıştırıcı tutarı yabancı birimde okur, `convert_statement` işlem gününün kuruyla TL'ye çevirir, orijinal `Transaction::original`'da kalır.
+
+```mermaid
+flowchart LR
+    CLI["cli: kur guncelle | servis"] --> SVC
+    subgraph W["cuzdan-worker"]
+        SVC["service: interval + select! + JoinSet"]
+        RJ["jobs::refresh_rates"]
+        BJ["jobs::check_budget (üretici)"]
+        DJ["jobs::dispatch_alerts (tüketici)"]
+        RT["retry: backoff + CancellationToken"]
+        SVC --> RJ
+        SVC --> BJ -->|"mpsc kanalı"| DJ
+        DJ --> RT
+    end
+    RJ --> TCMB["tcmb: TcmbClient (RateProvider)"]
+    RT --> NOT["notify: Telegram / Log (Notifier)"]
+    RJ -->|"save_rates"| RS{{"core: RateStore"}}
+    BJ -->|"rapor + bütçe"| TR{{"core: TransactionRepository"}}
+    DJ -->|"claim / release"| AL{{"core: AlertLog"}}
+    STO["cuzdan-store: SQLite göç 2"] -.->|"gerçekleştirir"| RS
+    STO -.-> AL
+```
+
+Bağımlılık yönü: `cli -> worker, api -> core, import`. Tek bağlantı `Arc<Mutex<R>>` arkasında, depo işi `spawn_blocking`'te (ADR 0014); ağ çağrısı kilitsiz.
+Kararlar: ADR 0015 (para birimi modeli), ADR 0016 (teslim garantisi). Veritabanı: `exchange_rates`, `sent_alerts` tabloları, `transactions.original_*` sütunları.
