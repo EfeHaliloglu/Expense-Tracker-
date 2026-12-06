@@ -112,3 +112,105 @@ fn windows_1254_fixture_is_rejected_when_read_as_utf8() {
     let bytes = fs::read("tests/fixtures/ornek_windows1254.csv").unwrap();
     assert!(wrong.encoding.decode(&bytes).is_err());
 }
+
+// ---- M03: kural motoru + fixture'lar --------------------------------------------------------
+
+use cuzdan::demo::sample_transactions;
+use cuzdan::rules::RuleSet;
+
+/// Depodaki gerçek `config/kurallar.toml` ile kurulmuş kural kümesi.
+fn repository_rules() -> RuleSet {
+    let text = fs::read_to_string("config/kurallar.toml").expect("kural dosyası okunur");
+    RuleSet::from_toml_str(&text).expect("kural dosyası geçerli")
+}
+
+/// Fixture'ı içe aktarıp kuralları uygular; her işlem için kategori adını (ya da `None`) döndürür.
+fn categories_of(file_name: &str, format_name: &str) -> Vec<Option<String>> {
+    let mut report = import_fixture(file_name, format_name);
+    repository_rules().categorize_all(&mut report.transactions);
+
+    report
+        .transactions
+        .iter()
+        .map(|t| t.category.as_ref().map(|c| c.name().to_string()))
+        .collect()
+}
+
+fn some(name: &str) -> Option<String> {
+    Some(name.to_string())
+}
+
+#[test]
+fn debit_credit_fixture_gets_expected_categories() {
+    assert_eq!(
+        categories_of("ornek_borc_alacak.csv", "ornek-borc-alacak"),
+        vec![
+            some("Market"),
+            some("Maaş"),
+            some("Abonelikler"),
+            some("Market")
+        ]
+    );
+}
+
+#[test]
+fn single_amount_fixture_gets_expected_categories() {
+    assert_eq!(
+        categories_of("ornek_tek_tutar.csv", "ornek-tek-tutar"),
+        vec![
+            some("Market"),
+            some("Yeme-İçme"),
+            some("Maaş"),
+            some("Sağlık"),
+            some("Ulaşım"),
+        ]
+    );
+}
+
+#[test]
+fn windows_1254_fixture_leaves_unknown_transaction_uncategorized() {
+    // "ÇİĞDEM ÖĞRETMEN ÜCRETİ" hiçbir kurala uymaz; "ığdır ŞEHİR MARKET" noktasız ı'ya rağmen
+    // "market" kuralına uyar.
+    assert_eq!(
+        categories_of("ornek_windows1254.csv", "ornek-windows1254"),
+        vec![some("Ulaşım"), None, some("Market")]
+    );
+}
+
+#[test]
+fn rules_reproduce_the_demo_categories() {
+    // `demo.rs` kategorileri elle yazılmıştı; gerçek kurallar aynı sonucu üretmeli.
+    let rules = repository_rules();
+
+    for transaction in sample_transactions() {
+        let by_rules = rules.categorize(&transaction.description);
+        match &transaction.category {
+            Some(expected) => assert_eq!(
+                by_rules,
+                Some(expected),
+                "{} yanlış kategorilendi",
+                transaction.description
+            ),
+            // Elle kategorisiz bırakılanlardan "BİLİNMEYEN POS" kurallara da uymamalı;
+            // "MAAŞ" ise demo'da kategorisizdi ama kural onu "Maaş" yapar.
+            None if transaction.description.starts_with("BİLİNMEYEN") => {
+                assert_eq!(by_rules, None)
+            }
+            None => {}
+        }
+    }
+}
+
+#[test]
+fn kahveci_sok_goes_to_dining_because_of_priority_not_to_market() {
+    // "şok" hem Market'e (`\bsok\b`) hem "kahve" yüzünden Yeme-İçme'ye uyar; öncelik 20 kazanır.
+    let rules = repository_rules();
+    assert_eq!(
+        rules.categorize("KAHVECİ ŞOK").map(|c| c.name()),
+        Some("Yeme-İçme")
+    );
+    assert_eq!(
+        rules.categorize("ŞOK MARKET").map(|c| c.name()),
+        Some("Market")
+    );
+}
