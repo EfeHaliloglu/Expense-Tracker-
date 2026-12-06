@@ -1,53 +1,66 @@
-//! Harcama kategorileri: kapalı bir küme (enum).
+//! Harcama kategorisi: yapılandırmadan gelen, kullanıcının tanımladığı bir ad.
 //!
-//! M03'te kategoriler yapılandırmadan gelecek; o zaman bu tipi gözden geçireceğiz.
+//! M01'de kategoriler kapalı bir `enum`'du. Kategoriler `config/kurallar.toml` dosyasından
+//! gelmeye başlayınca açık bir kümeye (`Category(String)` newtype) geçtik.
+//! Neden: docs/kararlar/0006-kategori-icin-newtype.md
 
 use std::fmt;
 
-// [OGREN] Enum varyantları arasında veri taşımayan basit bir enum `Copy` olabilir:
-// bir sayı kadar ucuzdur, bu yüzden `.clone()` yazmadan serbestçe kopyalanır.
-// [KIYAS] C# enum'u gibi görünür ama Rust'ta `match` tüm varyantları ele almak zorundadır;
-// yeni bir kategori eklersen eksik yerleri derleyici gösterir.
-/// Bir işlemin ait olduğu harcama kategorisi.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Category {
-    Groceries,
-    Dining,
-    Transport,
-    Utilities,
-    Subscriptions,
-    Health,
-    Entertainment,
-    Other,
-}
+use crate::error::CategoryError;
+
+// [TASARIM] Enum ya da newtype? Enum: yeni kategori = kod değişikliği + derleme; ama derleyici
+// her `match`'te eksik kategoriyi gösterir. Newtype: kullanıcı TOML'a yeni kategori yazar,
+// kod değişmez ("açık/kapalı ilkesi": genişlemeye açık, değişikliğe kapalı); bedeli, yazım
+// hatalarını (`"Markt"`) derleyicinin yakalayamaması. Ayrıntı: ADR 0006.
+// [OGREN] Bu kez `Copy` YOK: `String` heap'te yaşar, bit bit kopyalanamaz. Bu yüzden
+// `Category` artık değer olarak geçirildiğinde TAŞINIR (move) ve kopya için `.clone()` gerekir.
+// `Hash` türetmek, `Category`'yi `HashMap` anahtarı yapabilmemizi sağlar; `Hash` ve `Eq`
+// birbiriyle tutarlı olmak zorundadır (eşit değerlerin özeti eşittir), derive bunu garanti eder.
+/// Bir işlemin ait olduğu harcama kategorisi, örneğin `"Market"`.
+///
+/// Ad boş olamaz; baştaki ve sondaki boşluklar atılır. Büyük/küçük harf ayrımı vardır:
+/// `"Market"` ile `"market"` farklı kategorilerdir.
+///
+/// # Örnek
+/// ```
+/// use cuzdan::category::Category;
+///
+/// let market = Category::new("  Market ").unwrap();
+/// assert_eq!(market.name(), "Market");
+/// assert!(Category::new("   ").is_err());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Category(String);
 
 impl Category {
-    /// Tüm kategoriler, ekranda gösterim sırasıyla.
-    pub const ALL: [Category; 8] = [
-        Category::Groceries,
-        Category::Dining,
-        Category::Transport,
-        Category::Utilities,
-        Category::Subscriptions,
-        Category::Health,
-        Category::Entertainment,
-        Category::Other,
-    ];
+    /// Kategorisi bulunamayan harcamaların toplandığı ad.
+    const OTHER_NAME: &'static str = "Diğer";
+
+    // [TASARIM] "Parse, don't validate": boş bir kategori adı oluşturulamaz. Alan özel
+    // (private) olduğu için `Category("")` yazılamaz; her `Category` değeri geçerlidir.
+    /// Adı doğrulayıp bir kategori oluşturur.
+    pub fn new(name: &str) -> Result<Category, CategoryError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(CategoryError::Empty);
+        }
+        Ok(Category(trimmed.to_string()))
+    }
+
+    /// `"Diğer"` kategorisi: kategorisiz harcamaların özetlerdeki karşılığı.
+    pub fn other() -> Category {
+        Category(Category::OTHER_NAME.to_string())
+    }
+
+    /// Kategorinin adı.
+    pub fn name(&self) -> &str {
+        &self.0
+    }
 }
 
 impl fmt::Display for Category {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self {
-            Category::Groceries => "Market",
-            Category::Dining => "Yeme-İçme",
-            Category::Transport => "Ulaşım",
-            Category::Utilities => "Faturalar",
-            Category::Subscriptions => "Abonelikler",
-            Category::Health => "Sağlık",
-            Category::Entertainment => "Eğlence",
-            Category::Other => "Diğer",
-        };
-        f.pad(name)
+        f.pad(&self.0)
     }
 }
 
@@ -56,18 +69,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn displays_turkish_names() {
-        assert_eq!(Category::Groceries.to_string(), "Market");
-        assert_eq!(Category::Other.to_string(), "Diğer");
+    fn new_trims_whitespace() {
+        assert_eq!(Category::new("  Market ").unwrap().name(), "Market");
     }
 
     #[test]
-    fn all_contains_every_category_once() {
-        assert_eq!(Category::ALL.len(), 8);
-        for (i, a) in Category::ALL.iter().enumerate() {
-            for b in &Category::ALL[i + 1..] {
-                assert_ne!(a, b);
-            }
-        }
+    fn new_rejects_empty_and_blank_names() {
+        assert_eq!(Category::new(""), Err(CategoryError::Empty));
+        assert_eq!(Category::new(" \t "), Err(CategoryError::Empty));
+    }
+
+    #[test]
+    fn names_are_case_sensitive() {
+        assert_ne!(Category::new("Market"), Category::new("market"));
+    }
+
+    #[test]
+    fn displays_its_name_and_respects_width() {
+        let category = Category::new("Ulaşım").unwrap();
+        assert_eq!(category.to_string(), "Ulaşım");
+        assert_eq!(format!("{category:<8}|"), "Ulaşım  |");
+    }
+
+    #[test]
+    fn other_is_diger() {
+        assert_eq!(Category::other().name(), "Diğer");
     }
 }

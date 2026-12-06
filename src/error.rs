@@ -87,3 +87,10 @@ pub struct RowError {
     pub line: u64,
     pub kind: RowErrorKind,
 }
+
+/// Geçersiz bir kategori adı verildiğinde döner.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CategoryError {
+    #[error("kategori adı boş olamaz")]
+    Empty,
+}

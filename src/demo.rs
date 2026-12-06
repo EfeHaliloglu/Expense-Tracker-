@@ -11,22 +11,22 @@ use crate::transaction::Transaction;
 /// Kasım 2026 için 15 sentetik işlem döndürür.
 pub fn sample_transactions() -> Vec<Transaction> {
     // (gün, açıklama, kuruş, kategori)
-    let rows: [(u32, &str, i64, Option<Category>); 15] = [
+    let rows: [(u32, &str, i64, Option<&str>); 15] = [
         (1, "MAAŞ", 4_500_000, None),
-        (2, "MİGROS ANKARA", -125_075, Some(Category::Groceries)),
-        (3, "KAHVECİ ŞOK", -18_500, Some(Category::Dining)),
-        (4, "İSKİ SU FATURASI", -42_030, Some(Category::Utilities)),
-        (5, "NETFLIX", -22_990, Some(Category::Subscriptions)),
-        (7, "A101 İSTANBUL", -64_320, Some(Category::Groceries)),
-        (8, "AKBİL YÜKLEME", -50_000, Some(Category::Transport)),
-        (10, "ECZANE ÇINAR", -37_550, Some(Category::Health)),
-        (12, "SİNEMA BİLETİ", -45_000, Some(Category::Entertainment)),
-        (14, "LOKANTA IĞDIR", -89_900, Some(Category::Dining)),
-        (15, "ELEKTRİK FATURASI", -112_480, Some(Category::Utilities)),
-        (18, "BIM 0412", -31_790, Some(Category::Groceries)),
+        (2, "MİGROS ANKARA", -125_075, Some("Market")),
+        (3, "KAHVECİ ŞOK", -18_500, Some("Yeme-İçme")),
+        (4, "İSKİ SU FATURASI", -42_030, Some("Faturalar")),
+        (5, "NETFLIX", -22_990, Some("Abonelikler")),
+        (7, "A101 İSTANBUL", -64_320, Some("Market")),
+        (8, "AKBİL YÜKLEME", -50_000, Some("Ulaşım")),
+        (10, "ECZANE ÇINAR", -37_550, Some("Sağlık")),
+        (12, "SİNEMA BİLETİ", -45_000, Some("Eğlence")),
+        (14, "LOKANTA IĞDIR", -89_900, Some("Yeme-İçme")),
+        (15, "ELEKTRİK FATURASI", -112_480, Some("Faturalar")),
+        (18, "BIM 0412", -31_790, Some("Market")),
         (21, "BİLİNMEYEN POS 8841", -15_000, None),
-        (24, "TAKSİ", -28_000, Some(Category::Transport)),
-        (27, "SPOTIFY", -5_999, Some(Category::Subscriptions)),
+        (24, "TAKSİ", -28_000, Some("Ulaşım")),
+        (27, "SPOTIFY", -5_999, Some("Abonelikler")),
     ];
 
     rows.iter()
@@ -37,7 +37,9 @@ pub fn sample_transactions() -> Vec<Transaction> {
                 date(2026, 11, *day),
                 description.to_string(),
                 Money::from_kurus(*kurus),
-                *category,
+                // Kategori adları sabit ve geçerli; `ok()` geçersiz bir adı sessizce
+                // `None` yapardı, bunu aşağıdaki test yakalar.
+                category.and_then(|name| Category::new(name).ok()),
             )
         })
         .collect()
@@ -60,5 +62,15 @@ mod tests {
         let mut ids: Vec<u32> = items.iter().map(|t| t.id).collect();
         ids.dedup();
         assert_eq!(ids.len(), 15);
+    }
+
+    #[test]
+    fn every_named_category_is_valid() {
+        // `Category::new(..).ok()` hatayı yutar; bu test hiçbir adın yutulmadığını doğrular.
+        let categorized = sample_transactions()
+            .iter()
+            .filter(|t| t.category.is_some())
+            .count();
+        assert_eq!(categorized, 13);
     }
 }

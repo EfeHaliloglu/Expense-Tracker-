@@ -2,7 +2,7 @@
 //!
 //! Hiçbiri veriyi değiştirmez ya da sahiplenmez; hepsi `&[Transaction]` (slice) ödünç alır.
 
-use std::cmp::Reverse;
+use std::collections::HashMap;
 
 use crate::category::Category;
 use crate::money::Money;
@@ -46,29 +46,44 @@ pub fn total_income(transactions: &[Transaction]) -> Money {
         .sum()
 }
 
+// [OGREN] `HashMap<K, V>` anahtar → değer sözlüğüdür; `K` için `Hash + Eq` gerekir
+// (`Category` ikisini de türetiyor). İki önemli nokta:
+//  1. Anahtar olarak `&Category` kullanıyoruz: harita işlemlerden ödünç alınmış referansları
+//     tutar, her işlem için `String` kopyalamayız. Harita bu fonksiyondan çıkmadan ölür, bu
+//     yüzden ödünç alınan veri yeterince uzun yaşar ve ömür parametresi yazmamıza gerek kalmaz.
+//  2. `entry(..).or_insert(..)` "yoksa ekle, varsa mevcut olanı ver" demektir ve değere
+//     değiştirilebilir bir referans (`&mut Money`) döner. İki ayrı arama (`get` + `insert`)
+//     yerine tek aramayla işi bitirir.
+// [KIYAS] C#'taki `Dictionary<K,V>`'dir; `entry` API'si `CollectionsMarshal.GetValueRefOrAddDefault`
+// ya da `TryGetValue` + `Add` ikilisinin güvenli karşılığıdır.
+// [DIKKAT] `HashMap` dolaşma sırası belirsizdir (her çalıştırmada farklı olabilir). Çıktının
+// kararlı olması için sonda açıkça sıralıyoruz; eşit tutarlarda ada göre.
 /// Kategori başına toplam gideri (pozitif) büyükten küçüğe sıralı döndürür.
 ///
-/// Kategorisiz işlemler `Other` altında sayılır. Gideri olmayan kategoriler listede yer almaz.
+/// Kategorisiz işlemler `Diğer` altında sayılır. Gideri olmayan kategoriler listede yer almaz.
 pub fn expense_by_category(transactions: &[Transaction]) -> Vec<(Category, Money)> {
-    let mut totals = Vec::new();
+    let other = Category::other();
+    let mut totals: HashMap<&Category, Money> = HashMap::new();
 
-    for category in Category::ALL {
-        let total: Money = transactions
-            .iter()
-            .filter(|t| t.is_expense())
-            // `Category` `Copy` olduğu için `unwrap_or` değeri kopyalar; `.clone()` gerekmez.
-            .filter(|t| t.category.unwrap_or(Category::Other) == category)
-            .map(|t| -t.amount)
-            .sum();
-
-        if total != Money::ZERO {
-            totals.push((category, total));
-        }
+    for transaction in transactions.iter().filter(|t| t.is_expense()) {
+        // [OGREN] `as_ref()`: `&Option<Category>` → `Option<&Category>`. `unwrap_or` içeriği
+        // TAŞIMAK ister, ama ödünç alınmış bir işlemden taşıyamayız (derleyici hatası E0507).
+        // `as_ref()` içeriği taşımadan ödünç verir. `.clone()` de derlerdi ama gereksiz kopya olurdu.
+        let category = transaction.category.as_ref().unwrap_or(&other);
+        let total = totals.entry(category).or_insert(Money::ZERO);
+        *total = *total + (-transaction.amount);
     }
 
-    // `Reverse` sıralamayı tersine çevirir: büyük tutar başa gelir.
-    totals.sort_by_key(|(_, total)| Reverse(*total));
-    totals
+    // Kopyayı (`clone`) yalnızca sonuçta, kategori başına BİR kez yapıyoruz: dönen liste,
+    // `other` ve girdi ödünçlerinden bağımsız, kendi verisine sahip olsun istiyoruz.
+    let mut sorted: Vec<(Category, Money)> = totals
+        .into_iter()
+        .map(|(category, total)| (category.clone(), total))
+        .collect();
+
+    // Büyük tutar başa; eşitlikte ada göre, böylece sonuç her zaman aynı sırada olur.
+    sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sorted
 }
 
 // [OGREN] Dönüş tipi `Vec<&Transaction>`: işlemlerin kopyalarını değil, girdideki işlemlere
@@ -91,6 +106,10 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
 
+    fn cat(name: &str) -> Category {
+        Category::new(name).expect("test kategori adları geçerli")
+    }
+
     fn tx(id: u32, amount: i64, category: Option<Category>) -> Transaction {
         let date = NaiveDate::from_ymd_opt(2026, 11, 1).expect("geçerli tarih");
         Transaction::new(
@@ -105,6 +124,20 @@ mod tests {
     #[test]
     fn total_expense_of_empty_list_is_zero() {
         assert_eq!(total_expense(&[]), Money::ZERO);
+    }
+
+    #[test]
+    fn equal_totals_are_ordered_by_name_so_output_is_stable() {
+        let items = vec![
+            tx(1, -1000, Some(cat("Market"))),
+            tx(2, -1000, Some(cat("Faturalar"))),
+            tx(3, -1000, Some(cat("Eğlence"))),
+        ];
+        let names: Vec<String> = expense_by_category(&items)
+            .into_iter()
+            .map(|(category, _)| category.to_string())
+            .collect();
+        assert_eq!(names, vec!["Eğlence", "Faturalar", "Market"]);
     }
 
     #[test]
@@ -123,31 +156,31 @@ mod tests {
     #[test]
     fn groups_by_category_sorted_descending() {
         let items = vec![
-            tx(1, -1000, Some(Category::Dining)),
-            tx(2, -5000, Some(Category::Groceries)),
-            tx(3, -2000, Some(Category::Dining)),
+            tx(1, -1000, Some(cat("Yeme-İçme"))),
+            tx(2, -5000, Some(cat("Market"))),
+            tx(3, -2000, Some(cat("Yeme-İçme"))),
         ];
         assert_eq!(
             expense_by_category(&items),
             vec![
-                (Category::Groceries, Money::from_kurus(5000)),
-                (Category::Dining, Money::from_kurus(3000)),
+                (cat("Market"), Money::from_kurus(5000)),
+                (cat("Yeme-İçme"), Money::from_kurus(3000)),
             ]
         );
     }
 
     #[test]
     fn uncategorized_counts_as_other() {
-        let items = vec![tx(1, -700, None), tx(2, -300, Some(Category::Other))];
+        let items = vec![tx(1, -700, None), tx(2, -300, Some(cat("Diğer")))];
         assert_eq!(
             expense_by_category(&items),
-            vec![(Category::Other, Money::from_kurus(1000))]
+            vec![(cat("Diğer"), Money::from_kurus(1000))]
         );
     }
 
     #[test]
     fn category_with_only_income_is_omitted() {
-        let items = vec![tx(1, 9000, Some(Category::Health))];
+        let items = vec![tx(1, 9000, Some(cat("Sağlık")))];
         assert!(expense_by_category(&items).is_empty());
     }
 
