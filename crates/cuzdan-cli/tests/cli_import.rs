@@ -193,6 +193,7 @@ fn formats_command_lists_csv_and_excel_formats() {
         "ornek-borc-alacak",
         "ornek-tek-tutar",
         "ornek-windows1254",
+        "ornek-usd",
         "ornek-excel",
     ] {
         assert!(out.contains(name), "{name}: {out}");

@@ -16,6 +16,8 @@ cuzdan-import.workspace = true
 cuzdan-store.workspace = true
 cuzdan-tui.workspace = true
 cuzdan-api.workspace = true
+cuzdan-worker.workspace = true
+chrono.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
@@ -23,7 +25,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-chrono.workspace = true
 tempfile.workspace = true
 
 [lints]

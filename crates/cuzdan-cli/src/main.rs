@@ -20,10 +20,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use cuzdan_core::budget::Budget;
+use cuzdan_core::currency::{Currency, convert_statement};
 use cuzdan_core::demo::sample_transactions;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::{build_report, latest_month, with_category};
-use cuzdan_core::repository::{SaveSummary, TransactionRepository, import_transactions};
+use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository, import_transactions};
 use cuzdan_core::rules::RuleSet;
 use cuzdan_core::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan_core::transaction::Transaction;
@@ -31,7 +32,13 @@ use cuzdan_import::format::FormatFile;
 use cuzdan_import::parser::{ImportReport, StatementInput, StatementParser};
 use cuzdan_import::registry::FormatRegistry;
 use cuzdan_store::SqliteRepository;
-use render::{render_budget, render_formats, render_report, render_transactions};
+use cuzdan_worker::notify::{TELEGRAM_CHAT_VAR, TELEGRAM_TOKEN_VAR};
+use cuzdan_worker::tcmb::TCMB_TODAY_URL;
+use cuzdan_worker::{AnyNotifier, LogNotifier, ServiceConfig, TcmbClient, TelegramNotifier};
+use render::{
+    amount_text, render_budget, render_formats, render_rates, render_report, render_transactions,
+};
+use std::time::Duration;
 
 // [OGREN] `#[derive(...)]` bir derive makrosudur (macro): derleyici, tip tanımına bakıp
 // onun yerine trait implementasyonu kodunu üretir. Burada `Parser` derive'ı, bu struct'tan
@@ -104,6 +111,25 @@ enum Command {
         #[arg(long = "butce", default_value = "config/butce.toml")]
         budget: PathBuf,
     },
+    /// Döviz kurları: TCMB'den günlük kurları indirir ya da kayıtlı kurları gösterir.
+    Kur {
+        #[command(subcommand)]
+        action: RateAction,
+    },
+    /// Arka plan servisi: kurları günlük yeniler, bütçeyi denetler, aşımda bildirim gönderir.
+    /// Telegram için `CUZDAN_TELEGRAM_TOKEN` ve `CUZDAN_TELEGRAM_CHAT_ID` ortam değişkenleri gerekir;
+    /// yoksa uyarılar yalnızca günlüğe yazılır. Ctrl+C ile düzgün kapanır.
+    Servis {
+        /// Bütçe limitleri.
+        #[arg(long = "butce", default_value = "config/butce.toml")]
+        budget: PathBuf,
+        /// Kurların kaç saatte bir yenileneceği.
+        #[arg(long = "kur-saat", default_value_t = 24)]
+        rates_hours: u64,
+        /// Bütçenin kaç dakikada bir denetleneceği.
+        #[arg(long = "butce-dakika", default_value_t = 60)]
+        budget_minutes: u64,
+    },
     /// Tanımlı ekstre biçimlerini (CSV ve Excel) listeler.
     Bicimler {
         /// Biçim tanımlarının bulunduğu TOML dosyası.
@@ -136,6 +162,22 @@ enum Command {
     },
 }
 
+/// `kur` alt komutları.
+#[derive(Subcommand)]
+enum RateAction {
+    /// TCMB'nin günlük kurlarını indirip veritabanına yazar.
+    Guncelle {
+        /// Kur dosyasının adresi (varsayılan: TCMB today.xml). Test ve yansılar için değiştirilebilir.
+        #[arg(long = "adres", default_value = TCMB_TODAY_URL)]
+        url: String,
+        /// Geçici ağ hatalarında en çok kaç kez denenecek (1 = yeniden deneme yok).
+        #[arg(long = "deneme", default_value_t = 4)]
+        attempts: u32,
+    },
+    /// Veritabanındaki en son kurları gösterir.
+    Goster,
+}
+
 // [OGREN] `main` de `Result` dönebilir. `Err` dönerse program hatayı `Error: ...` olarak
 // stderr'e yazar ve sıfırdan farklı bir çıkış koduyla biter; elle `process::exit` gerekmez.
 fn main() -> Result<()> {
@@ -163,6 +205,12 @@ fn main() -> Result<()> {
             rules,
             budget,
         } => run_api(&cli.db, address, &config, &rules, &budget)?,
+        Command::Kur { action } => run_rates(&cli.db, action)?,
+        Command::Servis {
+            budget,
+            rates_hours,
+            budget_minutes,
+        } => run_service(&cli.db, &budget, rates_hours, budget_minutes)?,
         Command::Rapor { month } => run_report(&cli.db, month)?,
         Command::Butce { month, budget } => run_budget(&cli.db, month, &budget)?,
         Command::Islemler { category, month } => {
@@ -234,6 +282,16 @@ fn run_import(
         }
     };
     let mut report = parser.parse(&input)?;
+
+    // Veritabanı, yabancı para çevirisi için kurlar gerektiğinden artık BAŞTA açılır.
+    let mut repo = open_repository(db_path)?;
+
+    // [TASARIM] Yabancı para birimli ekstre işlem günü kuruyla TL'ye çevrilir; kur yoksa HİÇBİR
+    // işlem kaydedilmez (yarım içe aktarma olmaz) ve hata `cuzdan kur guncelle`yi önerir.
+    if parser.currency() != Currency::Try {
+        let rates = repo.load_rates()?;
+        report.transactions = convert_statement(report.transactions, parser.currency(), &rates)?;
+    }
     tracing::info!(
         format = parser.name(),
         transactions = report.transactions.len(),
@@ -250,7 +308,6 @@ fn run_import(
 
     // Tabloyu gösterdikten SONRA kaydederiz: kullanıcı neyin kaydedildiğini görsün.
     // Kuralları yeniden uygulamak zararsızdır (`categorize_all` yalnızca boş olanları doldurur).
-    let mut repo = open_repository(db_path)?;
     let saved = import_transactions(&mut repo, &rules, report.transactions)?;
     print_save_summary(saved, db_path);
 
@@ -444,6 +501,79 @@ fn run_api(
         .context("API sunucusu çalışamadı (adres kullanımda olabilir)")
 }
 
+fn run_rates(db_path: &Path, action: RateAction) -> Result<()> {
+    match action {
+        RateAction::Guncelle { url, attempts } => {
+            let policy = cuzdan_worker::retry::RetryPolicy {
+                max_attempts: attempts.max(1),
+                ..cuzdan_worker::retry::RetryPolicy::default()
+            };
+            let client = TcmbClient::with_url(url, policy, Duration::from_secs(10))?;
+            // Ağ çağrısı async; küçük bir tokio çalışma zamanı yalnızca bu çağrı için kurulur.
+            let rates =
+                cuzdan_worker::fetch_rates_blocking(&client).context("kurlar indirilemedi")?;
+
+            let mut repo = open_repository(db_path)?;
+            let written = repo.save_rates(&rates)?;
+            println!("{written} kur kaydedildi:");
+            for daily in &rates {
+                println!(
+                    "  {}  {}  {} ₺",
+                    daily.currency,
+                    daily.date.format("%d.%m.%Y"),
+                    daily.rate
+                );
+            }
+        }
+        RateAction::Goster => {
+            let repo = open_existing_repository(db_path)?;
+            print!("{}", render_rates(&repo.load_rates()?));
+        }
+    }
+    Ok(())
+}
+
+fn run_service(
+    db_path: &Path,
+    budget_path: &Path,
+    rates_hours: u64,
+    budget_minutes: u64,
+) -> Result<()> {
+    anyhow::ensure!(
+        rates_hours > 0 && budget_minutes > 0,
+        "aralıklar sıfırdan büyük olmalı"
+    );
+
+    // [TASARIM] Telegram ayarlıysa oraya, değilse yalnızca günlüğe: ayarsız servis çökmez ama
+    // kullanıcı uyarıların nereye gittiğini açıkça görür.
+    let notifier = match TelegramNotifier::from_env() {
+        Some(telegram) => {
+            eprintln!("Bildirimler Telegram'a gönderilecek.");
+            AnyNotifier::Telegram(telegram?)
+        }
+        None => {
+            eprintln!(
+                "Telegram ayarlı değil ({TELEGRAM_TOKEN_VAR}, {TELEGRAM_CHAT_VAR}); uyarılar yalnızca günlüğe yazılacak."
+            );
+            AnyNotifier::Log(LogNotifier)
+        }
+    };
+
+    let config = ServiceConfig {
+        rates_every: Duration::from_secs(rates_hours * 3_600),
+        budget_every: Duration::from_secs(budget_minutes * 60),
+        ..ServiceConfig::default()
+    };
+    let repo = open_repository(db_path)?;
+    let budget = load_budget_or_default(budget_path)?;
+
+    eprintln!("Servis çalışıyor (durdurmak için Ctrl+C)...");
+    cuzdan_worker::run_service_blocking(repo, TcmbClient::new()?, notifier, budget, config)
+        .context("servis çalıştırılamadı")?;
+    eprintln!("Servis durdu.");
+    Ok(())
+}
+
 fn run_formats(config_path: &Path) -> Result<()> {
     let registry = load_registry(config_path)?;
     print!("{}", render_formats(&registry.infos()));
@@ -476,7 +606,11 @@ fn print_report(report: &ImportReport) {
         let category = t.category.as_ref().map_or("-", |c| c.name());
         println!(
             "{:>4}  {:<10}  {:<28.28} {:<12.12} {:>16}",
-            t.id, date, t.description, category, t.amount
+            t.id,
+            date,
+            t.description,
+            category,
+            amount_text(t)
         );
     }
 
