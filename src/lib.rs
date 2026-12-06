@@ -9,6 +9,7 @@ pub mod encoding;
 pub mod error;
 pub mod format;
 pub mod money;
+pub mod normalize;
 pub mod parser;
 pub mod summary;
 pub mod transaction;
