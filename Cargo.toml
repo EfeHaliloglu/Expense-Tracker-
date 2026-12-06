@@ -8,6 +8,7 @@ members = [
     "crates/cuzdan-core",
     "crates/cuzdan-import",
     "crates/cuzdan-store",
+    "crates/cuzdan-tui",
     "crates/cuzdan-cli",
 ]
 # `cargo run` ve `cargo test` kökten çalıştırılınca ikili crate'in seçilmesi için.
@@ -15,6 +16,7 @@ default-members = [
     "crates/cuzdan-core",
     "crates/cuzdan-import",
     "crates/cuzdan-store",
+    "crates/cuzdan-tui",
     "crates/cuzdan-cli",
 ]
 
@@ -34,6 +36,7 @@ comfy-table = "8.0.1"
 csv = "1.4.0"
 encoding_rs = "0.8.44"
 regex = "1.13.2"
+ratatui = "0.30.2"
 rusqlite = "0.43.0"
 serde = { version = "1.0.229", features = ["derive"] }
 tempfile = "3.27.0"
@@ -46,6 +49,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 cuzdan-core = { path = "crates/cuzdan-core" }
 cuzdan-import = { path = "crates/cuzdan-import" }
 cuzdan-store = { path = "crates/cuzdan-store" }
+cuzdan-tui = { path = "crates/cuzdan-tui" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

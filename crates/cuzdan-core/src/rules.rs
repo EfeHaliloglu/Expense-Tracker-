@@ -182,13 +182,15 @@ impl RuleSet {
 ///
 /// assert_eq!(suggest_pattern("MİGROS ATAŞEHİR"), "migros");
 /// assert_eq!(suggest_pattern("A1 ŞUBE"), "sube");
+/// assert_eq!(suggest_pattern("NETFLIX.COM"), "netflix");
 /// assert_eq!(suggest_pattern("TL"), "tl");
 /// ```
 pub fn suggest_pattern(description: &str) -> String {
     let normalized = normalize(description);
 
+    // Kelimeler harf/rakam dışındaki her şeyle ayrılır: "netflix.com" → "netflix", "com".
     normalized
-        .split_whitespace()
+        .split(|c: char| !c.is_alphanumeric())
         .find(|word| word.chars().count() >= 3)
         .map_or_else(|| normalized.trim().to_string(), str::to_string)
 }
@@ -332,6 +334,7 @@ mod tests {
         assert_eq!(suggest_pattern("MİGROS ATAŞEHİR"), "migros");
         assert_eq!(suggest_pattern("  ŞOK  MARKET "), "sok");
         assert_eq!(suggest_pattern("A1 ŞUBE 12"), "sube");
+        assert_eq!(suggest_pattern("NETFLIX.COM"), "netflix");
         assert_eq!(suggest_pattern("TL"), "tl");
         assert_eq!(suggest_pattern(""), "");
     }
