@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn statuses_sort_most_severe_first_then_by_usage() {
-        let mut statuses = vec![
+        let mut statuses = [
             status("Düşük", 1000, 100),   // %10 Ok
             status("Aşıldı", 1000, 1500), // %150 Exceeded
             status("Uyarı", 1000, 900),   // %90 Warning

@@ -15,6 +15,7 @@ pub mod month;
 pub mod normalize;
 pub mod parser;
 pub mod percent;
+pub mod render;
 pub mod report;
 pub mod repository;
 pub mod rules;
