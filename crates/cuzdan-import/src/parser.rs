@@ -115,8 +115,18 @@ impl Detection {
 // [KIYAS] C#'taki `interface IStatementParser`'a çok benzer; farkı, C#'ta arayüz üzerinden
 // çağrı HER ZAMAN dinamik, Rust'ta ise sen seçersin: generic (`T: Trait`, derleme zamanı) ya da
 // `dyn Trait` (çalışma zamanı).
+// [OGREN] `: Send + Sync` bir ÜST-TRAIT (supertrait) sınırıdır: "StatementParser uygulayan her tip
+// ayrıca Send ve Sync de olmak zorunda". `Box<dyn StatementParser>` içinde somut tip SİLİNDİĞİ
+// için derleyici onun iş parçacığı güvenli olup olmadığını bilemez; sınırı trait'e koyarak
+// `dyn StatementParser`'ın kendisinin `Send + Sync` olduğunu söyleriz. Bu olmadan `FormatRegistry`
+// (içinde `Vec<Box<dyn StatementParser>>` var) bir web sunucusunda iş parçacıkları arasında
+// paylaşılamaz (E0277, bkz. docs/ogrenme/M09). Bedeli: ileride yazılacak her ayrıştırıcı
+// iş parçacığı güvenli olmalı (ör. içinde `Rc` ya da `RefCell` tutamaz); mevcutlar yalnızca
+// düz veri tuttuğu için otomatik olarak sağlar.
+// [KIYAS] C#'ta "thread-safe mi?" bir belgelendirme meselesidir; Rust'ta tipin bir ÖZELLİĞİdir
+// ve derleyici denetler (`Send`/`Sync` "işaretçi trait"lerdir: metodu yok, yalnızca söz verir).
 /// Ham ekstre dosyasını işlemlere çeviren her şey için sözleşme.
-pub trait StatementParser {
+pub trait StatementParser: Send + Sync {
     /// `--bicim` ile seçilen ad.
     fn name(&self) -> &str;
 
