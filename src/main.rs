@@ -19,7 +19,9 @@ use clap::{Parser, Subcommand};
 use cuzdan::demo::sample_transactions;
 use cuzdan::format::{FormatConfig, FormatFile};
 use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
+use cuzdan::repository::{SaveSummary, import_transactions};
 use cuzdan::rules::RuleSet;
+use cuzdan::sqlite::SqliteRepository;
 use cuzdan::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan::transaction::Transaction;
 
@@ -37,6 +39,10 @@ use cuzdan::transaction::Transaction;
     about = "Banka ekstrelerini analiz eden öğrenme projesi"
 )]
 struct Cli {
+    /// SQLite veritabanı dosyası. Yoksa oluşturulur (klasörüyle birlikte).
+    #[arg(long, global = true, default_value = "data/cuzdan.db")]
+    db: PathBuf,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -84,7 +90,7 @@ fn main() -> Result<()> {
             format,
             config,
             rules,
-        } => run_import(&file, &format, &config, &rules)?,
+        } => run_import(&file, &format, &config, &rules, &cli.db)?,
     }
 
     Ok(())
@@ -119,7 +125,13 @@ En büyük 5 harcama:"
 }
 
 /// Ekstreyi okur, ayrıştırır, tabloyu ve özeti yazar.
-fn run_import(file: &Path, format_name: &str, config_path: &Path, rules_path: &Path) -> Result<()> {
+fn run_import(
+    file: &Path,
+    format_name: &str,
+    config_path: &Path,
+    rules_path: &Path,
+    db_path: &Path,
+) -> Result<()> {
     let format = load_format(config_path, format_name)?;
     let rules = load_rules(rules_path)?;
     let encoding = format.encoding;
@@ -137,7 +149,35 @@ fn run_import(file: &Path, format_name: &str, config_path: &Path, rules_path: &P
     rules.categorize_all(&mut report.transactions);
 
     print_report(&report);
+
+    // Tabloyu gösterdikten SONRA kaydederiz: kullanıcı neyin kaydedildiğini görsün.
+    // Kuralları yeniden uygulamak zararsızdır (`categorize_all` yalnızca boş olanları doldurur).
+    let mut repo = open_repository(db_path)?;
+    let saved = import_transactions(&mut repo, &rules, report.transactions)?;
+    print_save_summary(saved, db_path);
+
     Ok(())
+}
+
+/// Veritabanını açar; gerekirse klasörünü oluşturur.
+fn open_repository(db_path: &Path) -> Result<SqliteRepository> {
+    if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("klasör oluşturulamadı: {}", parent.display()))?;
+    }
+
+    SqliteRepository::open(db_path)
+        .with_context(|| format!("veritabanı açılamadı: {}", db_path.display()))
+}
+
+fn print_save_summary(saved: SaveSummary, db_path: &Path) {
+    println!(
+        "
+Kaydedildi ({}): {} yeni, {} zaten vardı",
+        db_path.display(),
+        saved.inserted,
+        saved.skipped
+    );
 }
 
 // [OGREN] `impl AsRef<Path>`: "yola dönüştürülebilen herhangi bir şey" demektir; çağıran
@@ -235,7 +275,8 @@ mod tests {
         assert!(matches!(
             cli,
             Ok(Cli {
-                command: Command::Merhaba
+                command: Command::Merhaba,
+                ..
             })
         ));
     }
@@ -251,7 +292,8 @@ mod tests {
         assert!(matches!(
             cli,
             Ok(Cli {
-                command: Command::Demo
+                command: Command::Demo,
+                ..
             })
         ));
     }
@@ -261,6 +303,7 @@ mod tests {
         let cli = Cli::try_parse_from(["cuzdan", "ice-aktar", "ekstre.csv", "--bicim", "x"]);
         match cli {
             Ok(Cli {
+                db,
                 command:
                     Command::IceAktar {
                         file,
@@ -273,6 +316,7 @@ mod tests {
                 assert_eq!(format, "x");
                 assert_eq!(config, PathBuf::from("config/bicimler.toml"));
                 assert_eq!(rules, PathBuf::from("config/kurallar.toml"));
+                assert_eq!(db, PathBuf::from("data/cuzdan.db"));
             }
             _ => panic!("ice-aktar komutu ayrıştırılamadı"),
         }
