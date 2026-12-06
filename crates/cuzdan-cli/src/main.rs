@@ -7,6 +7,7 @@
 mod render;
 
 use std::fs;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 // [OGREN] `anyhow`, uygulama (binary) katmanı için "her hatayı tek tipte topla" aracıdır:
@@ -88,6 +89,21 @@ enum Command {
         #[arg(long = "butce", default_value = "config/butce.toml")]
         budget: PathBuf,
     },
+    /// HTTP API sunucusunu başlatır (JSON). Anahtar `CUZDAN_API_KEY` ortam değişkeninden okunur.
+    Api {
+        /// Dinlenecek adres. Varsayılan yalnızca bu makineden erişilebilir (127.0.0.1).
+        #[arg(long = "adres", default_value = "127.0.0.1:3000")]
+        address: SocketAddr,
+        /// Biçim tanımlarının bulunduğu TOML dosyası.
+        #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
+        config: PathBuf,
+        /// Kategori kurallarının bulunduğu TOML dosyası.
+        #[arg(long = "kurallar", default_value = "config/kurallar.toml")]
+        rules: PathBuf,
+        /// Bütçe limitleri (dosya yoksa bütçe boş döner).
+        #[arg(long = "butce", default_value = "config/butce.toml")]
+        budget: PathBuf,
+    },
     /// Tanımlı ekstre biçimlerini (CSV ve Excel) listeler.
     Bicimler {
         /// Biçim tanımlarının bulunduğu TOML dosyası.
@@ -141,6 +157,12 @@ fn main() -> Result<()> {
         } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
         Command::Bicimler { config } => run_formats(&config)?,
         Command::Tui { rules, budget } => run_tui(&cli.db, &rules, &budget)?,
+        Command::Api {
+            address,
+            config,
+            rules,
+            budget,
+        } => run_api(&cli.db, address, &config, &rules, &budget)?,
         Command::Rapor { month } => run_report(&cli.db, month)?,
         Command::Butce { month, budget } => run_budget(&cli.db, month, &budget)?,
         Command::Islemler { category, month } => {
@@ -365,21 +387,61 @@ fn load_registry(config_path: impl AsRef<Path>) -> Result<FormatRegistry> {
 fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> {
     let mut repo = open_existing_repository(db_path)?;
 
-    // Bütçe dosyası isteğe bağlıdır; yoksa özet ekranı bütçe bölümünü göstermez.
-    let budget = if budget_path.exists() {
-        let text = fs::read_to_string(budget_path)
-            .with_context(|| format!("bütçe dosyası okunamadı: {}", budget_path.display()))?;
-        Budget::from_toml_str(&text)?
-    } else {
-        Budget::default()
-    };
-
     let config = cuzdan_tui::TuiConfig {
         rules_path: rules_path.to_path_buf(),
-        budget,
+        budget: load_budget_or_default(budget_path)?,
     };
     cuzdan_tui::run(&mut repo, &config)?;
     Ok(())
+}
+
+/// Bütçe dosyası isteğe bağlıdır: yoksa boş bütçe (özet/bütçe bölümü boş kalır).
+fn load_budget_or_default(budget_path: &Path) -> Result<Budget> {
+    if !budget_path.exists() {
+        return Ok(Budget::default());
+    }
+    let text = fs::read_to_string(budget_path)
+        .with_context(|| format!("bütçe dosyası okunamadı: {}", budget_path.display()))?;
+    Ok(Budget::from_toml_str(&text)?)
+}
+
+/// API anahtarının okunacağı ortam değişkeni.
+const API_KEY_VAR: &str = "CUZDAN_API_KEY";
+
+// [DIKKAT] Anahtar komut satırı argümanı OLMAZ: argümanlar `ps` ile başka kullanıcılara görünür
+// ve kabuk geçmişine yazılır. Ortam değişkeni (CLAUDE.md gizlilik kuralı) daha güvenli; yine de
+// asla günlüğe ya da hata mesajına yazılmaz.
+fn run_api(
+    db_path: &Path,
+    address: SocketAddr,
+    config_path: &Path,
+    rules_path: &Path,
+    budget_path: &Path,
+) -> Result<()> {
+    let api_key = std::env::var(API_KEY_VAR)
+        .ok()
+        .filter(|key| !key.trim().is_empty())
+        .with_context(|| {
+            format!("{API_KEY_VAR} ortam değişkeni tanımlı olmalı (API anahtarı komut satırından verilmez)")
+        })?;
+
+    let state = cuzdan_api::ApiState::new(
+        open_repository(db_path)?,
+        load_registry(config_path)?,
+        load_rules(rules_path)?,
+        load_budget_or_default(budget_path)?,
+        api_key,
+    )?;
+
+    eprintln!("API dinleniyor: http://{address} (durdurmak için Ctrl+C)");
+    if !address.ip().is_loopback() {
+        eprintln!("UYARI: bu adres ağdan erişilebilir ve bağlantı şifreli DEĞİL (HTTP).");
+        eprintln!(
+            "API anahtarı düz metin gider; genel ağa açmadan önce TLS sonlandıran bir ters vekil kullanın."
+        );
+    }
+    cuzdan_api::serve_blocking(address, cuzdan_api::router(state))
+        .context("API sunucusu çalışamadı (adres kullanımda olabilir)")
 }
 
 fn run_formats(config_path: &Path) -> Result<()> {
