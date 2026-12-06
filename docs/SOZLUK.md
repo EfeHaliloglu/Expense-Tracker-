@@ -41,7 +41,7 @@
 | kural motoru | rule engine | Açıklamaya bakıp ilk uyan kuralın kategorisini seçen yapı (`RuleSet`) | M03 |
 | eşleştirici | matcher | Bir metnin kurala uyup uymadığına karar veren enum (`Contains`, `StartsWith`, `Regex`) | M03 |
 | normalizasyon | normalization | Metni karşılaştırmaya hazır tek biçime indirmek (`MİGROS` → `migros`) | M03 |
-| düzenli ifade | regular expression (regex) | Metin kalıplarını anlatan mini dil; `sok` gibi | M03 |
+| düzenli ifade | regular expression (regex) | Metin kalıplarını anlatan mini dil; `\bsok\b` gibi | M03 |
 | kapalı küme / açık küme | closed / open set | Varyantları kodda sabit enum / kullanıcı verisinden gelen değerler (`Category(String)`) | M03 |
 | açık/kapalı ilkesi | open/closed principle | Genişlemeye açık, değişikliğe kapalı: yeni kural eklemek kodu değiştirmez | M03 |
 | öncelik | priority | Çakışan kurallarda hangisinin kazanacağını belirleyen sayı; büyük olan önce | M03 |
