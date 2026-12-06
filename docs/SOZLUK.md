@@ -85,3 +85,14 @@
 | sezgisel algılama | heuristic detection | Dosyanın başlığına bakıp güven puanı ile biçim seçme | M06 |
 | güven puanı | confidence | Bir parser'ın dosyayı ne kadar tanıdığı (0-100) | M06 |
 | `Box<T>` | Box | Değeri heap'e koyan, sahipli ve sabit boyutlu işaretçi | M06 |
+| çalışma alanı | workspace | Birden çok crate'i tek kökte, ortak sürüm ve kurallarla yöneten Cargo yapısı | M07 |
+| sanal manifest | virtual manifest | `[package]` içermeyen, yalnızca workspace tanımlayan kök `Cargo.toml` | M07 |
+| hexagonal mimari | hexagonal architecture (ports & adapters) | Çekirdeği IO'dan ayıran, bağımlılığı içe doğru tutan mimari | M07 |
+| port | port | Çekirdeğin dış dünyadan beklediği yetenek sözleşmesi (trait), örn. `TransactionRepository` | M07 |
+| adaptör | adapter | Bir port'un somut gerçekleştirmesi (SQLite deposu, CSV okuyucu) | M07 |
+| bağımlılığın tersine çevrilmesi | dependency inversion (DIP) | Üst düzey mantığın alt düzey ayrıntıya değil soyutlamaya bağlanması | M07 |
+| yeniden dışa açma | re-export (`pub use`) | Bir öğeyi başka bir yoldan erişilebilir kılma | M07 |
+| özellik bayrağı | feature flag | Cargo'da bağımlılığı/kodu koşullu açıp kapatan anahtar | M07 |
+| görünürlük | visibility (`pub`, `pub(crate)`, `pub(super)`) | Bir öğeyi kimlerin görebileceğini belirleyen kural | M07 |
+| yapılandırılmış günlük | structured logging (`tracing`) | Metne gömülmeyen, alanlı olay kaydı | M07 |
+| abone | subscriber | `tracing` olaylarını alıp yazan/işleyen bileşen | M07 |

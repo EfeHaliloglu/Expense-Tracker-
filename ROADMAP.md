@@ -16,7 +16,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M04 — SQLite ile kalıcılık
 - [x] M05 — Raporlar, bütçe ve alt komutlar
 - [x] M06 — Excel ve çoklu banka biçimi
-- [ ] M07 — Workspace ve hexagonal mimari
+- [x] M07 — Workspace ve hexagonal mimari
 - [ ] M08 — Terminal arayüzü (TUI)
 - [ ] M09 — Web API (async)
 - [ ] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
@@ -489,3 +489,5 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - `.xls` (eski Excel) için sentetik fixture: üretim aracı bulunursa `ornek_excel.xls` ekle (M06 sınırı)
 - Excel için `skip_lines` / başlık satırını otomatik bulma (ADR 0011 sınır 3)
 - Çok sayfalı Excel: tüm sayfaları birleştirme ya da sayfa başına biçim
+- `rules` ve `budget` içindeki TOML ayrıştırmasını `cuzdan-import`/ayrı bir `cuzdan-config` crate'ine taşıyıp çekirdeği `toml`'dan da arındırmak (ADR 0012 sınır)
+- `cargo deny` / `cargo machete` ile kullanılmayan bağımlılık ve lisans denetimi (M11 ile birlikte)

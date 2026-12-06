@@ -1,5 +1,9 @@
 # Mimari
 
+> **Dosya yolları (M07):** M00-M06 bölümleri `src/...` yollarıyla yazıldı. M07'de tek crate dört
+> crate'e bölündü; eski ve yeni yolların eşlemesi `docs/ogrenme/M07-workspace-ve-hexagonal-mimari.md`
+> içinde. Güncel yapı en altta ("M07").
+
 ## M00: iskelet
 
 Tek crate, tek dosya. `main.rs` komut satırını `clap` ile ayrıştırır ve ilgili alt komutu çalıştırır.
@@ -159,3 +163,43 @@ flowchart LR
 - `StatementParser` (dyn uyumlu): `name`, `kind`, `describe`, `detect`, `parse`.
 - `detect` tam puan veren tek biçimi seçer; belirsiz ya da tanınmayan dosyada hata ve en yakın iki biçim (ADR 0011).
 - Tür çalışma zamanında seçildiği için `dyn`; repository derleme zamanında seçildiği için generic kaldı.
+
+## M07: workspace ve hexagonal mimari (GÜNCEL YAPI)
+
+Davranış aynı; kod dört crate'e bölündü. Oklar "bağımlıdır" demek ve hep ÇEKİRDEĞE doğrudur:
+çekirdek kenarları bilmez. Gerekçe: ADR 0012.
+
+```mermaid
+flowchart TB
+    subgraph Giris["Giriş yüzü (sürücü taraf)"]
+        CLI["cuzdan-cli<br/>clap, render, main"]
+    end
+    subgraph Kenar["Adaptörler (kenar)"]
+        IMP["cuzdan-import<br/>CSV, Excel, algılama"]
+        STO["cuzdan-store<br/>SQLite"]
+    end
+    subgraph Cekirdek["cuzdan-core (IO yok)"]
+        MODEL["Money, Transaction, Category, YearMonth"]
+        LOGIC["rules, report, budget, summary"]
+        PORT{{"port: TransactionRepository"}}
+    end
+    CLI --> IMP
+    CLI --> STO
+    CLI --> Cekirdek
+    IMP --> MODEL
+    STO -.->|"trait'i gerçekleştirir"| PORT
+    LOGIC --> MODEL
+    LOGIC --> PORT
+    DOSYA[("ekstre dosyaları")] --> IMP
+    DB[("SQLite dosyası")] --> STO
+```
+
+| Crate | Sorumluluk | Başlıca bağımlılıklar |
+|---|---|---|
+| `cuzdan-core` | alan modeli, kurallar, rapor, bütçe, depo sözleşmesi, bellek içi sahte depo | chrono, regex, serde, toml (metin), thiserror, tracing |
+| `cuzdan-import` | CSV/Excel okuyucuları, biçim yapılandırması, kodlama, otomatik algılama | core, csv, calamine, encoding_rs |
+| `cuzdan-store` | `TransactionRepository`'nin SQLite gerçekleştirmesi | core, rusqlite |
+| `cuzdan-cli` | alt komutlar, tablo çıktısı, günlük kurulumu | hepsi, clap, comfy-table, anyhow, tracing-subscriber |
+
+- `cargo tree -p cuzdan-core` çıktısında rusqlite, calamine, csv, clap ya da encoding_rs yoktur.
+- Günlük: kütüphaneler `tracing` olayı üretir; `cuzdan-cli` aboneyi kurar (`RUST_LOG`, stderr).
