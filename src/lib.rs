@@ -14,6 +14,7 @@ pub mod month;
 pub mod normalize;
 pub mod parser;
 pub mod percent;
+pub mod report;
 pub mod repository;
 pub mod rules;
 pub mod sqlite;
