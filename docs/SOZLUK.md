@@ -96,3 +96,13 @@
 | görünürlük | visibility (`pub`, `pub(crate)`, `pub(super)`) | Bir öğeyi kimlerin görebileceğini belirleyen kural | M07 |
 | yapılandırılmış günlük | structured logging (`tracing`) | Metne gömülmeyen, alanlı olay kaydı | M07 |
 | abone | subscriber | `tracing` olaylarını alıp yazan/işleyen bileşen | M07 |
+| Elm mimarisi | Elm architecture (Model-Update-View) | Durum, olay, saf güncelleme fonksiyonu ve yalnızca okuyan görünüm; tek yönlü veri akışı | M08 |
+| olay döngüsü | event loop | Olay bekleyip işleyen, gerekirse yeniden çizen ana döngü | M08 |
+| efekt | effect | `update`'in yapmadığı ama yapılmasını istediği yan etki, veri olarak döner | M08 |
+| ayrık alan ödüncü | split borrow | Bir yapının farklı alanlarını aynı anda ayrı ayrı ödünç alabilmek | M08 |
+| iç değiştirilebilirlik | interior mutability (`RefCell`) | Ödünç kurallarını derleme yerine çalışma zamanında denetleme; bilerek kaçındık | M08 |
+| RAII | RAII | Kaynağın bir değere bağlanıp değer düşünce otomatik bırakılması (`Drop`) | M08 |
+| panik kancası | panic hook | Panik olunca çalışan, `std::panic::set_hook` ile kurulan işlev | M08 |
+| ham mod | raw mode | Terminalin tuşları satır beklemeden ve yansıtmadan ilettiği mod | M08 |
+| alternatif ekran | alternate screen | TUI için ayrılan, çıkınca eski ekranı geri getiren terminal tamponu | M08 |
+| iyimser güncelleme | optimistic update | Sonucu beklemeden ekranı güncelleyip hata olursa geri eşitlemek | M08 |

@@ -17,7 +17,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M05 — Raporlar, bütçe ve alt komutlar
 - [x] M06 — Excel ve çoklu banka biçimi
 - [x] M07 — Workspace ve hexagonal mimari
-- [ ] M08 — Terminal arayüzü (TUI)
+- [x] M08 — Terminal arayüzü (TUI)
 - [ ] M09 — Web API (async)
 - [ ] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
 - [ ] M11 — Yayına hazırlık (opsiyonel)
@@ -405,7 +405,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Katmanlı servis (handler → servis → repository), hata eşleme, kaynak adlandırma, sayfalama, middleware.
 
-**ADR:** `0013`: Async ve veritabanı erişimi
+**ADR:** `0014`: Async ve veritabanı erişimi
 
 **Kabul kriterleri**
 - API testleri geçiyor.
@@ -439,8 +439,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Tasarım kavramları:** Olay güdümlü mimari, üretici/tüketici deseni, dayanıklılık (retry, timeout), idempotent bildirim (aynı uyarı iki kez gönderilmemeli), önbellekleme, dış servisi bir port arkasına saklamak.
 
 **ADR'ler**
-- `0014`: Çoklu para birimi modeli
-- `0015`: Bildirim teslim garantisi
+- `0015`: Çoklu para birimi modeli
+- `0016`: Bildirim teslim garantisi
 
 **Kabul kriterleri**
 - Kur servisi sahte bir HTTP sunucusuyla (`wiremock`) test ediliyor.
@@ -491,3 +491,6 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - Çok sayfalı Excel: tüm sayfaları birleştirme ya da sayfa başına biçim
 - `rules` ve `budget` içindeki TOML ayrıştırmasını `cuzdan-import`/ayrı bir `cuzdan-config` crate'ine taşıyıp çekirdeği `toml`'dan da arındırmak (ADR 0012 sınır)
 - `cargo deny` / `cargo machete` ile kullanılmayan bağımlılık ve lisans denetimi (M11 ile birlikte)
+- `change_text` (yüzde değişim yazısı) `cuzdan-cli` ve `cuzdan-tui`'de tekrarlı: `Percent` üzerine ortak bir yere taşı (ADR 0013 sınır 2)
+- TUI: arama sonucunda eşleşen kısmı vurgulama; kategori otomatik tamamlama; geri alma (undo); mouse desteği
+- TUI için ConPTY/pty tabanlı gerçek-terminal duman testi (ADR 0013 sınır 1)

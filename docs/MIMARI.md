@@ -203,3 +203,33 @@ flowchart TB
 
 - `cargo tree -p cuzdan-core` çıktısında rusqlite, calamine, csv, clap ya da encoding_rs yoktur.
 - Günlük: kütüphaneler `tracing` olayı üretir; `cuzdan-cli` aboneyi kurar (`RUST_LOG`, stderr).
+
+## M08: terminal arayüzü (Elm mimarisi)
+
+Yeni giriş yüzü: `cuzdan-tui`. `cuzdan-cli`, `tui` alt komutuyla onu açar ve gerçek depoyu verir. TUI
+yalnızca çekirdeği ve depo PORT'unu bilir; SQLite'ı, CSV'yi, Excel'i bilmez (ADR 0013).
+
+```mermaid
+flowchart LR
+    CLI["cuzdan-cli: tui komutu"] -->|"run(&mut repo)"| APP
+    subgraph TUI["cuzdan-tui"]
+        APP["app: olay döngüsü, dispatch, execute"]
+        STATE["state: AppState, Event, Effect, update (saf)"]
+        VIEW["view: render(&AppState)"]
+        TERM["terminal: TerminalGuard, panik kancası"]
+        APP -->|"Event"| STATE
+        STATE -->|"yeni durum + Effect listesi"| APP
+        APP -->|"&AppState"| VIEW
+        APP --- TERM
+    end
+    APP -->|"set_category, find_all"| PORT{{"core: TransactionRepository"}}
+    APP -->|"kural bloğu ekle"| KURAL[("config/kurallar.toml")]
+    STO["cuzdan-store: SQLite"] -.->|"gerçekleştirir"| PORT
+    STATE --> CORE["core: Transaction, MonthlyReport, Budget, rules"]
+    VIEW --> CORE
+```
+
+Veri akışı tek yönlüdür: tuş → `Event` → `update(state, event) -> state` → (varsa) `Effect` → kabuk yürütür → sonuç yeni
+bir `Event` olur → `render(&state)`. Terminale yalnızca `app` ve `terminal` dokunur.
+
+Crate tablosuna ekleme: `cuzdan-tui` (core, ratatui; **depo/IO adaptörü yok**). Bağımlılık yönü: `cli → tui → core`.
