@@ -1,0 +1,89 @@
+//! Kütüphanenin tipli hata enum'ları.
+//!
+//! Her hata, dış veriyle temas eden bir sınırı temsil eder: tutar metni (`MoneyParseError`),
+//! baytları metne çevirme (`DecodeError`), biçim yapılandırması (`ConfigError`),
+//! dosya genelindeki sorunlar (`ImportError`) ve tek bir satırdaki sorunlar (`RowError`).
+//! Strateji ve gerekçe: docs/kararlar/0004-hata-yonetimi-stratejisi.md
+
+use thiserror::Error;
+
+// [OGREN] `thiserror` bir derive makrosudur: `#[error("...")]` satırından `Display`,
+// ayrıca `std::error::Error` implementasyonunu üretir. Elle yazsaydık her enum için
+// ~15 satır tekrar eden kod gerekirdi.
+// [KIYAS] C#'ta `class MoneyParseException : Exception` yazıp mesajı kurucuda verirsin ve
+// `catch` ile yakalarsın. Rust'ta hata bir değerdir: fonksiyon imzası `Result<T, E>` ile
+// hatayı AÇIKÇA bildirir, `match` ile ele almak zorunda kalırsın; gizli fırlatma yoktur.
+// [OGREN] Hata değerleri girdinin bir kopyasını (`String`) taşır, `&str` değil. Hata,
+// girdiyi okuyan fonksiyondan çok daha uzun yaşayabilir (ekrana basılır, listede
+// biriktirilir); `&str` tutsaydık girdiye bağlı kalır ve ömür (lifetime) parametresi gerekirdi.
+/// `"1.234,56 TL"` gibi bir metin `Money`'ye çevrilemediğinde döner.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MoneyParseError {
+    #[error("tutar boş")]
+    Empty,
+    #[error("geçersiz tutar biçimi: {0:?}")]
+    InvalidFormat(String),
+    #[error("kuruş kısmı en fazla 2 haneli olabilir: {0:?}")]
+    TooManyDecimals(String),
+    #[error("tutar çok büyük: {0:?}")]
+    Overflow(String),
+}
+
+/// Baytlar seçilen karakter kodlamasıyla metne çevrilemediğinde döner.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("dosya {encoding_name} olarak okunamadı: geçersiz bayt dizisi var")]
+pub struct DecodeError {
+    /// Denenen kodlamanın adı (`utf-8`, `windows-1254`).
+    pub encoding_name: &'static str,
+}
+
+/// `config/bicimler.toml` okunurken ya da parser kurulurken oluşan hatalar.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ConfigError {
+    // [OGREN] `#[from]` hem `From<toml::de::Error> for ConfigError` implementasyonunu
+    // üretir hem de iç hatayı `source()` olarak bağlar. Böylece `?` operatörü
+    // `toml::de::Error`'u otomatik olarak `ConfigError::Toml`'a çevirir.
+    #[error("biçim dosyası geçersiz: {0}")]
+    Toml(#[from] toml::de::Error),
+    #[error("'{name}' adlı biçim yok; tanımlı biçimler: {available}")]
+    UnknownFormat { name: String, available: String },
+    #[error("ayırıcı tek bir ASCII karakter olmalı (tırnak ve satır sonu olamaz): {0:?}")]
+    InvalidDelimiter(char),
+}
+
+/// Tüm dosyayı işlenemez kılan hatalar. Tek bir satırın hatası bunun içine girmez;
+/// onlar `RowError` olarak toplanır.
+#[derive(Debug, Error)]
+pub enum ImportError {
+    #[error("başlık satırı okunamadı: {0}")]
+    Header(#[from] csv::Error),
+    #[error("başlık satırında '{0}' sütunu yok")]
+    MissingColumn(String),
+}
+
+/// Tek bir satırın neden işlenemediği.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RowErrorKind {
+    #[error("'{column}' sütunu bu satırda yok")]
+    MissingField { column: String },
+    #[error("tarih okunamadı: {value:?} (beklenen biçim: {format})")]
+    InvalidDate { value: String, format: String },
+    #[error("açıklama boş")]
+    EmptyDescription,
+    #[error("tutar okunamadı: {0}")]
+    InvalidAmount(#[from] MoneyParseError),
+    #[error("hem borç hem alacak sütunu dolu")]
+    BothDebitAndCredit,
+    #[error("ne borç ne alacak sütunu dolu")]
+    NoAmount,
+    #[error("CSV satırı bozuk: {0}")]
+    Malformed(String),
+}
+
+/// Hatalı bir satır: dosyadaki fiziksel satır numarası (başlık = 1) ve neden.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("satır {line}: {kind}")]
+pub struct RowError {
+    pub line: u64,
+    pub kind: RowErrorKind,
+}
