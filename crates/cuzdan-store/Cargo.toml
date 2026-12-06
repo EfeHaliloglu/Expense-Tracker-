@@ -1,0 +1,27 @@
+[package]
+name = "cuzdan-store"
+description = "Depo adaptörü: TransactionRepository port'unun SQLite gerçekleştirmesi."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# [OGREN] Feature flag (özellik bayrağı): `bundled` açıkken rusqlite kendi SQLite kaynağını
+# derleyip gömer (varsayılan; Windows'ta ek kurulum gerekmez). `--no-default-features` ile
+# kapatırsan sistemdeki SQLite kütüphanesine bağlanılır. Kodda hiçbir şey değişmez; bayrak
+# yalnızca bağımlılığın nasıl derleneceğini seçer.
+# Dene: `cargo build -p cuzdan-store --no-default-features` (sistem SQLite'ı gerekir).
+[features]
+default = ["bundled"]
+bundled = ["rusqlite/bundled"]
+
+[dependencies]
+cuzdan-core.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

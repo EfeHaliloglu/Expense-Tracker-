@@ -1,0 +1,28 @@
+[package]
+name = "cuzdan-cli"
+description = "Cüzdan komut satırı: clap alt komutları ve terminal çıktısı."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Çalıştırılabilir dosyanın adı `cuzdan` kalır (`cargo run -- rapor`).
+[[bin]]
+name = "cuzdan"
+path = "src/main.rs"
+
+[dependencies]
+cuzdan-core.workspace = true
+cuzdan-import.workspace = true
+cuzdan-store.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+comfy-table.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

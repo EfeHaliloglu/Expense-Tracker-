@@ -1,0 +1,513 @@
+//! Kural motoru: işlem açıklamasına bakıp kategori seçer.
+//!
+//! Kurallar `config/kurallar.toml` dosyasından gelir (kodda kategori listesi yok). Eşleştirme
+//! `normalize` edilmiş metin üzerinde yapılır. Çakışma çözümü: ADR 0007.
+
+use regex::Regex;
+use serde::Deserialize;
+
+use crate::category::Category;
+use crate::error::RuleError;
+use crate::normalize::normalize;
+use crate::transaction::Transaction;
+
+// [OGREN] Eşleşme türlerini bir enum olarak modellemek, "bir kural şu üç şeyden TAM OLARAK
+// birini yapar" bilgisini tipe gömer. Her varyant kendi verisini taşır: `Contains` bir kalıp
+// listesi, `Regex` derlenmiş bir düzenli ifade. Davranış (`matches`) tek bir `match` içinde,
+// yeni varyant eklendiğinde derleyici eksik kolları göstererek.
+// [TASARIM] Kalıplar kural yüklenirken BİR kez normalize edilir (ve regex derlenir); her işlem
+// için tekrar yapılmaz. Bu, "dış veriyi sınırda bir kez ayrıştır" ilkesinin devamıdır (ADR 0004).
+/// Bir açıklamanın bir kurala uyup uymadığını belirleyen eşleştirici.
+#[derive(Debug, Clone)]
+pub enum Matcher {
+    /// Açıklama kalıplardan herhangi birini içeriyorsa eşleşir. Kalıplar normalize edilmiştir.
+    Contains(Vec<String>),
+    /// Açıklama kalıplardan biriyle başlıyorsa eşleşir. Kalıplar normalize edilmiştir.
+    StartsWith(Vec<String>),
+    /// Açıklama düzenli ifadeye uyuyorsa eşleşir. Regex, normalize edilmiş metne uygulanır.
+    Regex(Regex),
+}
+
+impl Matcher {
+    // [OGREN] CLOSURE'LAR. `|pattern| text.contains(pattern.as_str())` bir closure'dır:
+    // adsız, çevresindeki değişkenleri (burada `text`) yakalayabilen küçük bir fonksiyon.
+    // Yakalama biçimine göre üç trait'ten birini (ya da birkaçını) uygular:
+    //   - `Fn`:     yakaladığını yalnızca OKUR; istediği kadar çağrılabilir. Burada `any` ve
+    //               `find_map` closure'ları böyle: `text`'i okurlar.
+    //   - `FnMut`:  yakaladığını DEĞİŞTİRİR; çağrılabilir ama aynı anda tek kullanıcı. Örnek:
+    //               `sort_by_key` her karşılaştırmada çağırır, bir sayaç tutabilirdi.
+    //   - `FnOnce`: yakaladığını TÜKETİR (taşır); en çok bir kez çağrılabilir. Örnek: M02'deki
+    //               `ok_or_else(|| ConfigError::UnknownFormat { name: ..., available })`;
+    //               `available` closure'a taşındı.
+    // Her `Fn` aynı zamanda `FnMut` ve `FnOnce`'tır; fonksiyonlar en gevşek olanı ister.
+    // [KIYAS] C#'taki lambda ve `Func<>`'a benzer; fark, Rust'ta yakalamanın (referans mı,
+    // taşıma mı) derleyici tarafından denetlenmesi ve yukarıdaki üç türe ayrılması.
+    /// Normalize edilmiş açıklamanın bu eşleştiriciye uyup uymadığı.
+    pub fn matches(&self, normalized_text: &str) -> bool {
+        match self {
+            // `any`: closure herhangi bir öğe için `true` dönerse durur ve `true` verir.
+            Matcher::Contains(patterns) => patterns
+                .iter()
+                .any(|pattern| normalized_text.contains(pattern.as_str())),
+            Matcher::StartsWith(patterns) => patterns
+                .iter()
+                .any(|pattern| normalized_text.starts_with(pattern.as_str())),
+            Matcher::Regex(regex) => regex.is_match(normalized_text),
+        }
+    }
+}
+
+/// Tek bir kural: eşleşirse `category` atanır. Büyük `priority` önce denenir.
+#[derive(Debug, Clone)]
+pub struct Rule {
+    pub category: Category,
+    pub priority: i32,
+    pub matcher: Matcher,
+}
+
+// [OGREN] Bu struct neden bir ömür parametresi (`RuleSet<'a>`) taşımıyor? `Rule` içinde
+// `&str` yerine SAHİPLİ tipler var (`Category` içinde `String`, `Vec<String>`, `Regex`).
+// Referans tutsaydık (`patterns: Vec<&'a str>`), kural kümesi onu üreten TOML metninden uzun
+// yaşayamazdı ve `RuleSet<'a>` yapıyı kullanan her yere ömür bulaşırdı. Yükleme sırasında bir
+// kez kopyalamak (`to_string`) bu karmaşıklığı tamamen ortadan kaldırır; kopya, kural sayısı
+// kadardır ve işlem başına değil, açılışta bir kez ödenir.
+/// Öncelik sırasına dizilmiş kurallar. Kural bulmak için `categorize` kullanılır.
+#[derive(Debug, Clone, Default)]
+pub struct RuleSet {
+    rules: Vec<Rule>,
+}
+
+impl RuleSet {
+    // [TASARIM] Sıralama kurucuda yapılır, böylece `categorize` hep "ilk eşleşen kazanır" diye
+    // basit kalır. `sort_by_key` KARARLI (stable) bir sıralamadır: eşit önceliklilerin dosyadaki
+    // göreli sırası korunur. Bu, ADR 0007'deki "eşitlikte önce yazılan kazanır" kuralının kendisi.
+    // [DIKKAT] `sort_unstable_by_key` daha hızlı ama eşit öğelerin sırasını bozabilir; burada
+    // sıra davranışın parçası olduğu için kullanılmaz.
+    /// Kuralları önceliğe göre (büyükten küçüğe) dizerek bir küme oluşturur.
+    pub fn new(mut rules: Vec<Rule>) -> RuleSet {
+        rules.sort_by_key(|rule| std::cmp::Reverse(rule.priority));
+        RuleSet { rules }
+    }
+
+    /// `kurallar.toml` metnini okuyup doğrular. Dosyayı açmak çağıranın işidir.
+    ///
+    /// # Örnek
+    /// ```
+    /// use cuzdan_core::rules::RuleSet;
+    ///
+    /// let toml = r#"
+    /// [[kural]]
+    /// kategori = "Market"
+    /// iceren = ["migros"]
+    /// "#;
+    /// let rules = RuleSet::from_toml_str(toml).unwrap();
+    /// assert_eq!(rules.categorize("MİGROS ANKARA").unwrap().name(), "Market");
+    /// ```
+    pub fn from_toml_str(text: &str) -> Result<RuleSet, RuleError> {
+        let file: RawRuleFile = toml::from_str(text)?;
+
+        let mut rules = Vec::with_capacity(file.rules.len());
+        for (position, raw) in file.rules.into_iter().enumerate() {
+            // Kullanıcıya kural sırası 1'den başlayarak gösterilir.
+            rules.push(raw.into_rule(position + 1)?);
+        }
+
+        Ok(RuleSet::new(rules))
+    }
+
+    // [OGREN] Dönüş tipi `Option<&Category>`: kategoriyi KOPYALAMADAN, kural kümesinin içindeki
+    // `Category`'ye bir referans veriyoruz. Ömür parametresi yazmadık çünkü `&self` olan
+    // metodlarda derleyici "dönen referans `self` kadar yaşar" kuralını kendisi uygular
+    // (ömür eleme, bkz. docs/ogrenme/M01). Açık hâli:
+    // `fn categorize<'a>(&'a self, description: &str) -> Option<&'a Category>`.
+    // `description` için ömür vermedik: sonuç ondan ödünç ALMIYOR (M02'deki `field<'r>` ile
+    // aynı mantık, ama burada elision doğru sonucu zaten veriyor).
+    // `find_map`: her öğeye closure uygular ve ilk `Some` sonucu döndürür; `find` + `map`'in
+    // tek adımda birleşimidir. `bool::then_some` ise `true` ise `Some(değer)`, değilse `None` verir.
+    /// Açıklamaya uyan ilk kuralın kategorisini döndürür; hiçbiri uymazsa `None`.
+    pub fn categorize(&self, description: &str) -> Option<&Category> {
+        let normalized = normalize(description);
+
+        self.rules
+            .iter()
+            .find_map(|rule| rule.matcher.matches(&normalized).then_some(&rule.category))
+    }
+
+    // [OGREN] `&mut [Transaction]`: dilimi DEĞİŞTİREBİLİR ödünç alırız (mutable borrow). Aynı
+    // anda tek bir `&mut` olabilir ve onunla birlikte başka hiçbir referans yaşayamaz; derleyici
+    // bu kuralla veri yarışını (data race) ve "dolaşırken listeyi değiştirme" hatalarını
+    // derleme zamanında engeller. [KIYAS] C#'ta `foreach` içinde koleksiyonu değiştirmek
+    // çalışma zamanında `InvalidOperationException` fırlatır; Rust'ta bu kod hiç derlenmez.
+    /// Kategorisi boş olan işlemlere kategori atar; dolu olanlara dokunmaz.
+    /// Yeni kategori atanan işlem sayısını döndürür.
+    pub fn categorize_all(&self, transactions: &mut [Transaction]) -> usize {
+        let mut assigned = 0;
+
+        for transaction in transactions.iter_mut() {
+            if transaction.category.is_some() {
+                continue;
+            }
+
+            if let Some(category) = self.categorize(&transaction.description) {
+                // [OGREN] `.cloned()`: `Option<&Category>` → `Option<Category>`. Klonlamak burada
+                // doğru çözüm: işlem kendi kategorisinin SAHİBİ olmalı; kural kümesine bağlı bir
+                // referans tutsaydı `Transaction` bir ömür parametresi taşımak zorunda kalırdı
+                // ve kural kümesi yaşadığı sürece işlem de ona bağlı kalırdı.
+                transaction.category = Some(category.clone());
+                assigned += 1;
+            }
+        }
+
+        assigned
+    }
+
+    /// Kural sayısı.
+    pub fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    /// Hiç kural yoksa `true`.
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+}
+
+// [TASARIM] Ham / doğrulanmış ikili: TOML'dan okunan `RawRule` serde'nin istediği biçimdedir
+// (üç alan da isteğe bağlı) ve henüz hiçbir söz vermez. `into_rule` onu doğrular ve
+// `Rule`'a çevirir; `Rule` ise yalnızca geçerli durumları ifade eder (tam bir eşleştirici,
+// geçerli kategori, derlenmiş regex). Serde'nin enum desteği "tam olarak bir alan" kuralını
+// kendi başına ifade edemediği için doğrulamayı elle yapıyoruz.
+// [KIYAS] DTO → alan nesnesi dönüşümüne benzer (C#'ta `RuleDto` → `Rule`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRuleFile {
+    #[serde(rename = "kural", default)]
+    rules: Vec<RawRule>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRule {
+    #[serde(rename = "kategori")]
+    category: String,
+    #[serde(rename = "oncelik", default)]
+    priority: i32,
+    #[serde(rename = "iceren")]
+    contains: Option<Vec<String>>,
+    #[serde(rename = "baslar")]
+    starts_with: Option<Vec<String>>,
+    regex: Option<String>,
+}
+
+impl RawRule {
+    /// Ham kuralı doğrulayıp `Rule`'a çevirir. `index`: dosyadaki sıra (1'den başlar).
+    fn into_rule(self, index: usize) -> Result<Rule, RuleError> {
+        let category = Category::new(&self.category)
+            .map_err(|source| RuleError::InvalidCategory { index, source })?;
+
+        // `Some` olan alanlar kaç tane? Tam olarak 1 olmalı.
+        let given = [
+            self.contains.is_some(),
+            self.starts_with.is_some(),
+            self.regex.is_some(),
+        ]
+        .iter()
+        .filter(|is_given| **is_given)
+        .count();
+
+        let category_name = category.name().to_string();
+
+        let matcher = match (self.contains, self.starts_with, self.regex) {
+            (Some(patterns), None, None) => {
+                Matcher::Contains(normalize_patterns(patterns, index, &category_name)?)
+            }
+            (None, Some(patterns), None) => {
+                Matcher::StartsWith(normalize_patterns(patterns, index, &category_name)?)
+            }
+            (None, None, Some(pattern)) => {
+                if pattern.trim().is_empty() {
+                    return Err(RuleError::EmptyPattern {
+                        index,
+                        category: category_name,
+                    });
+                }
+                // [DIKKAT] `regex` crate'i geriye dönük izleme (backtracking) yapmaz; çalışma
+                // süresi girdiyle doğrusal artar. Kullanıcının yazdığı bir kalıp programı
+                // kilitleyemez (kötü niyetli ya da yanlışlıkla yazılmış `(a+)+` gibi ifadeler).
+                let regex = Regex::new(&pattern).map_err(|source| RuleError::InvalidRegex {
+                    index,
+                    category: category_name,
+                    source,
+                })?;
+                Matcher::Regex(regex)
+            }
+            _ if given == 0 => {
+                return Err(RuleError::NoMatcher {
+                    index,
+                    category: category_name,
+                });
+            }
+            _ => {
+                return Err(RuleError::MultipleMatchers {
+                    index,
+                    category: category_name,
+                });
+            }
+        };
+
+        Ok(Rule {
+            category,
+            priority: self.priority,
+            matcher,
+        })
+    }
+}
+
+/// Kalıpları normalize eder; boş liste ya da boş kalıp hata verir (her şeyle eşleşirdi).
+fn normalize_patterns(
+    patterns: Vec<String>,
+    index: usize,
+    category: &str,
+) -> Result<Vec<String>, RuleError> {
+    let normalized: Vec<String> = patterns
+        .iter()
+        .map(|pattern| normalize(pattern.trim()))
+        .collect();
+
+    if normalized.is_empty() || normalized.iter().any(|pattern| pattern.is_empty()) {
+        return Err(RuleError::EmptyPattern {
+            index,
+            category: category.to_string(),
+        });
+    }
+
+    Ok(normalized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::money::Money;
+    use chrono::NaiveDate;
+
+    fn rules(toml: &str) -> RuleSet {
+        RuleSet::from_toml_str(toml).expect("test kuralları geçerli")
+    }
+
+    fn category_of(rule_set: &RuleSet, description: &str) -> Option<String> {
+        rule_set
+            .categorize(description)
+            .map(|c| c.name().to_string())
+    }
+
+    #[test]
+    fn contains_matches_regardless_of_case_and_turkish_letters() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Market"
+            iceren = ["MIGROS", "Şok"]
+            "#,
+        );
+
+        // Kalıp `MIGROS` (noktasız), açıklama `MİGROS` (noktalı): normalize ikisini eşitler.
+        assert_eq!(category_of(&set, "MİGROS ANKARA"), Some("Market".into()));
+        assert_eq!(category_of(&set, "migros"), Some("Market".into()));
+        assert_eq!(category_of(&set, "KAHVECİ ŞOK"), Some("Market".into()));
+        assert_eq!(category_of(&set, "BAŞKA YER"), None);
+    }
+
+    #[test]
+    fn starts_with_only_matches_at_the_beginning() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Maaş"
+            baslar = ["MAAŞ"]
+            "#,
+        );
+
+        assert_eq!(category_of(&set, "MAAŞ KASIM"), Some("Maaş".into()));
+        assert_eq!(category_of(&set, "EK MAAŞ ÖDEMESİ"), None);
+    }
+
+    #[test]
+    fn regex_applies_to_normalized_text_and_supports_word_boundaries() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Market"
+            regex = '\b(bim|sok)\b'
+            "#,
+        );
+
+        assert_eq!(category_of(&set, "BİM 0412"), Some("Market".into()));
+        assert_eq!(category_of(&set, "ŞOK MARKET"), Some("Market".into()));
+        // "sokak" içinde "sok" geçer ama kelime sınırı yüzünden eşleşmez.
+        assert_eq!(category_of(&set, "ATATÜRK SOKAK 5"), None);
+    }
+
+    #[test]
+    fn higher_priority_wins_even_if_listed_later() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Market"
+            oncelik = 10
+            iceren = ["sok"]
+
+            [[kural]]
+            kategori = "Yeme-İçme"
+            oncelik = 20
+            iceren = ["kahve"]
+            "#,
+        );
+
+        assert_eq!(category_of(&set, "KAHVECİ ŞOK"), Some("Yeme-İçme".into()));
+        assert_eq!(category_of(&set, "ŞOK MARKET"), Some("Market".into()));
+    }
+
+    #[test]
+    fn equal_priority_first_in_file_wins() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Birinci"
+            iceren = ["ortak"]
+
+            [[kural]]
+            kategori = "İkinci"
+            iceren = ["ortak"]
+            "#,
+        );
+
+        assert_eq!(category_of(&set, "ORTAK İŞLEM"), Some("Birinci".into()));
+    }
+
+    #[test]
+    fn priority_defaults_to_zero_and_negative_is_allowed() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Genel"
+            oncelik = -5
+            iceren = ["market"]
+
+            [[kural]]
+            kategori = "Varsayılan"
+            iceren = ["market"]
+            "#,
+        );
+
+        assert_eq!(category_of(&set, "MARKET"), Some("Varsayılan".into()));
+    }
+
+    #[test]
+    fn empty_rule_file_is_valid_and_matches_nothing() {
+        let set = rules("");
+        assert!(set.is_empty());
+        assert_eq!(set.categorize("HERHANGİ"), None);
+    }
+
+    #[test]
+    fn rejects_rule_without_matcher() {
+        let error = RuleSet::from_toml_str("[[kural]]\nkategori = \"Market\"\n").unwrap_err();
+        assert!(matches!(error, RuleError::NoMatcher { index: 1, .. }));
+    }
+
+    #[test]
+    fn rejects_rule_with_two_matchers() {
+        let error = RuleSet::from_toml_str(
+            "[[kural]]\nkategori = \"Market\"\niceren = [\"a\"]\nregex = \"b\"\n",
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            RuleError::MultipleMatchers { index: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_empty_patterns_that_would_match_everything() {
+        for body in [
+            "iceren = []",
+            "iceren = [\"\"]",
+            "baslar = [\"  \"]",
+            "regex = \"\"",
+        ] {
+            let toml = format!("[[kural]]\nkategori = \"Market\"\n{body}\n");
+            assert!(
+                matches!(
+                    RuleSet::from_toml_str(&toml),
+                    Err(RuleError::EmptyPattern { .. })
+                ),
+                "{body} reddedilmeliydi"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_regex_and_reports_rule_number() {
+        let toml = "[[kural]]\nkategori = \"A\"\niceren = [\"x\"]\n\n\
+                    [[kural]]\nkategori = \"B\"\nregex = \"(\"\n";
+        let error = RuleSet::from_toml_str(toml).unwrap_err();
+        assert!(matches!(error, RuleError::InvalidRegex { index: 2, .. }));
+    }
+
+    #[test]
+    fn rejects_blank_category_and_unknown_fields() {
+        let blank = "[[kural]]\nkategori = \"  \"\niceren = [\"x\"]\n";
+        assert!(matches!(
+            RuleSet::from_toml_str(blank),
+            Err(RuleError::InvalidCategory { index: 1, .. })
+        ));
+
+        let typo = "[[kural]]\nkategori = \"A\"\nicern = [\"x\"]\n";
+        assert!(matches!(
+            RuleSet::from_toml_str(typo),
+            Err(RuleError::Toml(_))
+        ));
+    }
+
+    fn transaction(id: u32, description: &str, category: Option<Category>) -> Transaction {
+        let date = NaiveDate::from_ymd_opt(2026, 11, 1).expect("geçerli tarih");
+        Transaction::new(
+            id,
+            date,
+            description.to_string(),
+            Money::from_kurus(-100),
+            category,
+        )
+    }
+
+    #[test]
+    fn categorize_all_fills_only_missing_categories() {
+        let set = rules(
+            r#"
+            [[kural]]
+            kategori = "Market"
+            iceren = ["migros"]
+            "#,
+        );
+        let manual = Category::new("Elle Seçilen").unwrap();
+        let mut items = vec![
+            transaction(1, "MİGROS", None),
+            transaction(2, "MİGROS", Some(manual.clone())),
+            transaction(3, "BİLİNMEYEN", None),
+        ];
+
+        let assigned = set.categorize_all(&mut items);
+
+        assert_eq!(assigned, 1);
+        assert_eq!(items[0].category.as_ref().map(|c| c.name()), Some("Market"));
+        // Elle atanmış kategori kurallarla ezilmez.
+        assert_eq!(items[1].category, Some(manual));
+        assert_eq!(items[2].category, None);
+    }
+
+    #[test]
+    fn repository_rules_file_is_valid() {
+        let text = include_str!("../../../config/kurallar.toml");
+        assert!(RuleSet::from_toml_str(text).is_ok());
+    }
+}

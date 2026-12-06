@@ -1,9 +1,31 @@
-[package]
-name = "cuzdan"
+# Cüzdan: Cargo çalışma alanı (workspace). Kök manifest SANAL (virtual): kendi başına bir paket
+# değildir, yalnızca üyeleri, ortak bağımlılık sürümlerini ve lint kurallarını tanımlar.
+# Mimari gerekçe: docs/kararlar/0012-crate-ayrimi-ve-bagimlilik-yonu.md
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/cuzdan-core",
+    "crates/cuzdan-import",
+    "crates/cuzdan-store",
+    "crates/cuzdan-cli",
+]
+# `cargo run` ve `cargo test` kökten çalıştırılınca ikili crate'in seçilmesi için.
+default-members = [
+    "crates/cuzdan-core",
+    "crates/cuzdan-import",
+    "crates/cuzdan-store",
+    "crates/cuzdan-cli",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+publish = false
 
-[dependencies]
+# Sürümler TEK yerde: üye crate'ler `serde.workspace = true` der. İki crate'in farklı serde
+# sürümü kullanması (ve ikisinin de derlenmesi) böylece imkânsız olur.
+[workspace.dependencies]
 anyhow = "1.0.105"
 calamine = { version = "0.39.0", features = ["dates"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
@@ -12,10 +34,24 @@ comfy-table = "8.0.1"
 csv = "1.4.0"
 encoding_rs = "0.8.44"
 regex = "1.13.2"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = "0.43.0"
 serde = { version = "1.0.229", features = ["derive"] }
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = "1.2.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
-[dev-dependencies]
-tempfile = "3.27.0"
+# Kendi crate'lerimiz de aynı yerden: yol (path) bağımlılıkları.
+cuzdan-core = { path = "crates/cuzdan-core" }
+cuzdan-import = { path = "crates/cuzdan-import" }
+cuzdan-store = { path = "crates/cuzdan-store" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# CLAUDE.md: test dışı kodda `unwrap()` yok. Testlerde serbest (clippy.toml).
+unwrap_used = "deny"
+dbg_macro = "deny"
+todo = "deny"

@@ -1,0 +1,20 @@
+[package]
+name = "cuzdan-core"
+description = "Cüzdan çekirdeği: alan modeli, kategorilendirme, raporlama ve port'lar. IO yok."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# [TASARIM] Çekirdeğin bağımlılıkları BİLEREK dar: dosya, ağ, veritabanı ya da terminal crate'i
+# yok. Buraya bir IO crate'i eklenirse `cargo tree -p cuzdan-core` çıktısında görünür.
+# `toml` yalnızca METİN ayrıştırır (kural/bütçe dosyasının içeriği); dosyayı açmak çağıranın işidir.
+[dependencies]
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,3 @@
+# Test kodunda unwrap/expect serbest: bir testin paniği zaten "test başarısız" demektir.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
