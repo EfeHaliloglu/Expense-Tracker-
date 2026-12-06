@@ -9,6 +9,7 @@ use comfy_table::{Cell, CellAlignment, Color, Table, presets};
 use crate::budget::{BudgetLevel, BudgetStatus};
 use crate::month::YearMonth;
 use crate::percent::Percent;
+use crate::registry::FormatInfo;
 use crate::report::MonthlyReport;
 use crate::transaction::Transaction;
 
@@ -136,6 +137,25 @@ fn render_budget_forced_colors(month: YearMonth, statuses: &[BudgetStatus]) -> S
     format!("Bütçe durumu: {month}\n{table}\n")
 }
 
+/// Tanımlı ekstre biçimlerini tablo olarak üretir (`cuzdan bicimler`).
+pub fn render_formats(formats: &[FormatInfo]) -> String {
+    if formats.is_empty() {
+        return "Tanımlı biçim yok (config/bicimler.toml).\n".to_string();
+    }
+
+    let mut table = new_table(&["Ad", "Tür", "Ayrıntı"]);
+    for format in formats {
+        table.add_row(vec![
+            Cell::new(&format.name),
+            Cell::new(format.kind),
+            Cell::new(&format.description),
+        ]);
+    }
+    format!(
+        "Tanımlı ekstre biçimleri\n{table}\n`ice-aktar` komutunda --bicim verilmezse dosyaya göre otomatik seçilir.\n"
+    )
+}
+
 /// İşlem listesini tablo olarak üretir.
 pub fn render_transactions(transactions: &[&Transaction]) -> String {
     if transactions.is_empty() {
@@ -257,6 +277,18 @@ mod tests {
     fn budget_colors_are_applied_when_styling_is_forced() {
         let text = render_budget_forced_colors(month(), &budget_statuses());
         assert!(text.contains('\u{1b}'), "ANSI renk kodu bekleniyordu");
+    }
+
+    #[test]
+    fn formats_table_lists_names_and_kinds() {
+        let formats = [FormatInfo {
+            name: "ornek".to_string(),
+            kind: "CSV",
+            description: "ayırıcı ';'".to_string(),
+        }];
+        let text = render_formats(&formats);
+        assert!(text.contains("ornek") && text.contains("CSV") && text.contains("otomatik"));
+        assert!(render_formats(&[]).contains("Tanımlı biçim yok"));
     }
 
     #[test]

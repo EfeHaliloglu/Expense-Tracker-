@@ -55,3 +55,23 @@ description = "Açıklama"
 [format.columns.amount]
 layout = "single"
 column = "Tutar"
+
+# ---------------------------------------------------------------------------------------------
+# Excel (.xlsx / .xls) biçimleri: `[[excel_format]]`. CSV'den farkı: ayırıcı ve kodlama yok.
+#   sheet        okunacak sayfa adı (yazılmazsa ilk sayfa)
+#   date_format  yalnızca tarih hücresi METİN olarak yazılmışsa kullanılır; gerçek tarih
+#                hücreleri doğrudan okunur
+# Tutar hücreleri sayı ya da Türkçe metin ("1.234,56") olabilir.
+# ---------------------------------------------------------------------------------------------
+[[excel_format]]
+name = "ornek-excel"
+date_format = "%d.%m.%Y"
+
+[excel_format.columns]
+date = "Tarih"
+description = "Açıklama"
+
+[excel_format.columns.amount]
+layout = "debit_credit"
+debit = "Borç"
+credit = "Alacak"

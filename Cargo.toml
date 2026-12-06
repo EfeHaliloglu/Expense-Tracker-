@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+calamine = { version = "0.39.0", features = ["dates"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive"] }
 comfy-table = "8.0.1"

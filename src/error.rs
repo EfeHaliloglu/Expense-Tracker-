@@ -49,6 +49,8 @@ pub enum ConfigError {
     UnknownFormat { name: String, available: String },
     #[error("ayırıcı tek bir ASCII karakter olmalı (tırnak ve satır sonu olamaz): {0:?}")]
     InvalidDelimiter(char),
+    #[error("'{0}' adı birden çok biçimde kullanılmış; biçim adları benzersiz olmalı")]
+    DuplicateFormat(String),
 }
 
 /// Tüm dosyayı işlenemez kılan hatalar. Tek bir satırın hatası bunun içine girmez;
@@ -59,6 +61,16 @@ pub enum ImportError {
     Header(#[from] csv::Error),
     #[error("başlık satırında '{0}' sütunu yok")]
     MissingColumn(String),
+    #[error("dosya okunamadı: {0}")]
+    Decode(#[from] DecodeError),
+    // [TASARIM] `calamine::Error` yerine `String`: hata tipimiz bir üçüncü parti crate'in
+    // tipine bağlanmasın (`RepositoryError::Storage` ile aynı gerekçe, ADR 0008).
+    #[error("Excel dosyası okunamadı: {0}")]
+    Spreadsheet(String),
+    #[error("Excel dosyasında '{wanted}' sayfası yok; dosyadaki sayfalar: {available}")]
+    MissingSheet { wanted: String, available: String },
+    #[error("sayfa boş: başlık satırı bulunamadı")]
+    EmptySheet,
 }
 
 /// Tek bir satırın neden işlenemediği.

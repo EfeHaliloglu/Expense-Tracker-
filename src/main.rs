@@ -18,10 +18,11 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use cuzdan::budget::Budget;
 use cuzdan::demo::sample_transactions;
-use cuzdan::format::{FormatConfig, FormatFile};
+use cuzdan::format::FormatFile;
 use cuzdan::month::YearMonth;
-use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
-use cuzdan::render::{render_budget, render_report, render_transactions};
+use cuzdan::parser::{ImportReport, StatementInput, StatementParser};
+use cuzdan::registry::FormatRegistry;
+use cuzdan::render::{render_budget, render_formats, render_report, render_transactions};
 use cuzdan::report::{build_report, latest_month, with_category};
 use cuzdan::repository::{SaveSummary, TransactionRepository, import_transactions};
 use cuzdan::rules::RuleSet;
@@ -76,6 +77,12 @@ enum Command {
         #[arg(long = "ayarlar", default_value = "config/butce.toml")]
         budget: PathBuf,
     },
+    /// Tanımlı ekstre biçimlerini (CSV ve Excel) listeler.
+    Bicimler {
+        /// Biçim tanımlarının bulunduğu TOML dosyası.
+        #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
+        config: PathBuf,
+    },
     /// Kayıtlı işlemleri listeler; kategoriye ve aya göre süzülebilir.
     Islemler {
         /// Yalnızca bu kategorideki işlemler (harf büyüklüğü önemsiz: `market`, `Market`).
@@ -90,8 +97,9 @@ enum Command {
         /// Ekstre dosyasının yolu.
         file: PathBuf,
         /// `config/bicimler.toml` içindeki biçim adı (ör. `ornek-borc-alacak`).
+        /// Verilmezse dosyanın başlığına bakılarak otomatik algılanır.
         #[arg(long = "bicim")]
-        format: String,
+        format: Option<String>,
         /// Biçim tanımlarının bulunduğu TOML dosyası.
         #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
         config: PathBuf,
@@ -118,7 +126,8 @@ fn main() -> Result<()> {
             format,
             config,
             rules,
-        } => run_import(&file, &format, &config, &rules, &cli.db)?,
+        } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
+        Command::Bicimler { config } => run_formats(&config)?,
         Command::Rapor { month } => run_report(&cli.db, month)?,
         Command::Butce { month, budget } => run_budget(&cli.db, month, &budget)?,
         Command::Islemler { category, month } => {
@@ -160,21 +169,36 @@ En büyük 5 harcama:"
 /// Ekstreyi okur, ayrıştırır, tabloyu ve özeti yazar.
 fn run_import(
     file: &Path,
-    format_name: &str,
+    format_name: Option<&str>,
     config_path: &Path,
     rules_path: &Path,
     db_path: &Path,
 ) -> Result<()> {
-    let format = load_format(config_path, format_name)?;
+    let registry = load_registry(config_path)?;
     let rules = load_rules(rules_path)?;
-    let encoding = format.encoding;
 
-    // `fs::read` baytları verir: kodlamayı çözmek parser'ın değil, bizim işimiz.
+    // `fs::read` baytları verir; kodlamayı çözmek ya da Excel'i açmak artık parser'ın işi
+    // (CSV'nin kodlaması biçime, Excel'in yapısı dosyaya bağlı).
     let bytes = fs::read(file).with_context(|| format!("ekstre okunamadı: {}", file.display()))?;
-    let content = encoding.decode(&bytes)?;
+    let file_name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let input = StatementInput {
+        file_name,
+        bytes: &bytes,
+    };
 
-    let parser = ConfigurableCsvParser::new(format)?;
-    let mut report = parser.parse_statement(&content)?;
+    // `--bicim` verildiyse ada göre, verilmediyse içeriğe göre seç.
+    let parser: &dyn StatementParser = match format_name {
+        Some(name) => registry.by_name(name)?,
+        None => {
+            let detected = registry.detect(&input)?;
+            println!("Biçim otomatik algılandı: {}", detected.name());
+            detected
+        }
+    };
+    let mut report = parser.parse(&input)?;
 
     // [OGREN] `&mut report.transactions`: listeyi değiştirilebilir ödünç veriyoruz; çağrı
     // bitince ödünç de biter ve `report`'u yine okuyabiliriz (`print_report(&report)`).
@@ -289,14 +313,22 @@ Kaydedildi ({}): {} yeni, {} zaten vardı",
 // kütüphanedeki `fs::read` aynı kalıbı kullanır, bu yüzden tanıdık gelmeli.
 // [KIYAS] C#'ta `string path` ile `FileInfo` arasındaki aşırı yüklemelere (overload) benzer;
 // Rust'ta tek bir fonksiyon, trait sınırıyla hepsini kabul eder (genel tipler: M04).
-/// Biçim dosyasını okuyup istenen adlı biçimi döndürür.
-fn load_format(config_path: impl AsRef<Path>, name: &str) -> Result<FormatConfig> {
+/// Biçim dosyasını okuyup tüm biçimlerden bir kayıt defteri kurar.
+fn load_registry(config_path: impl AsRef<Path>) -> Result<FormatRegistry> {
     let config_path = config_path.as_ref();
     let text = fs::read_to_string(config_path)
         .with_context(|| format!("biçim dosyası okunamadı: {}", config_path.display()))?;
 
     // `?`: `ConfigError`, `std::error::Error` uyguladığı için otomatik `anyhow::Error` olur.
-    Ok(FormatFile::from_toml_str(&text)?.into_format(name)?)
+    Ok(FormatRegistry::from_format_file(
+        FormatFile::from_toml_str(&text)?,
+    )?)
+}
+
+fn run_formats(config_path: &Path) -> Result<()> {
+    let registry = load_registry(config_path)?;
+    print!("{}", render_formats(&registry.infos()));
+    Ok(())
 }
 
 /// Kural dosyasını okuyup doğrular.
@@ -417,13 +449,25 @@ mod tests {
                     },
             }) => {
                 assert_eq!(file, PathBuf::from("ekstre.csv"));
-                assert_eq!(format, "x");
+                assert_eq!(format.as_deref(), Some("x"));
                 assert_eq!(config, PathBuf::from("config/bicimler.toml"));
                 assert_eq!(rules, PathBuf::from("config/kurallar.toml"));
                 assert_eq!(db, PathBuf::from("data/cuzdan.db"));
             }
             _ => panic!("ice-aktar komutu ayrıştırılamadı"),
         }
+    }
+
+    #[test]
+    fn import_format_is_optional_and_formats_command_parses() {
+        let cli = Cli::try_parse_from(["cuzdan", "ice-aktar", "ekstre.csv"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::IceAktar { format: None, .. }
+        ));
+
+        let cli = Cli::try_parse_from(["cuzdan", "bicimler"]).unwrap();
+        assert!(matches!(cli.command, Command::Bicimler { .. }));
     }
 
     #[test]
@@ -453,10 +497,5 @@ mod tests {
     fn rejects_invalid_month_argument() {
         assert!(Cli::try_parse_from(["cuzdan", "rapor", "--ay", "2026-13"]).is_err());
         assert!(Cli::try_parse_from(["cuzdan", "rapor", "--ay", "kasim"]).is_err());
-    }
-
-    #[test]
-    fn import_requires_format_name() {
-        assert!(Cli::try_parse_from(["cuzdan", "ice-aktar", "ekstre.csv"]).is_err());
     }
 }

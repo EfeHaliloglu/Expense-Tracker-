@@ -1,9 +1,10 @@
-//! Ekstre ayrıştırma: metin → `Transaction` listesi + satır hataları.
+//! Ekstre ayrıştırma: dosya baytları → `Transaction` listesi + satır hataları.
 //!
-//! `StatementParser` trait'i "metin ver, işlem al" sözleşmesidir; `ConfigurableCsvParser`
-//! onun yapılandırmadan beslenen ilk implementasyonudur. Parser dosya AÇMAZ: `&str` alır.
-//! Dosya okuma ve kodlama çözme CLI katmanının işidir, böylece parser belleğe yazılmış
-//! metinle test edilebilir. İlke: docs/kararlar/0004 ve 0005.
+//! `StatementParser` trait'i "bayt ver, işlem al" sözleşmesidir; ayrıca dosyanın kendi
+//! biçimine ne kadar benzediğini söyler (`detect`), böylece `registry` doğru parser'ı seçer.
+//! Parser dosya AÇMAZ: baytları (`StatementInput`) alır. Dosyayı okumak CLI'ın işidir, böylece
+//! parser belleğe yazılmış veriyle test edilebilir. `ConfigurableCsvParser` CSV, `excel`
+//! modülündeki `ExcelParser` Excel biçimlerini okur. İlke: docs/kararlar/0004, 0005, 0011.
 
 use chrono::NaiveDate;
 use csv::{ReaderBuilder, StringRecord, Trim};
@@ -24,17 +25,114 @@ pub struct ImportReport {
     pub errors: Vec<RowError>,
 }
 
-// [OGREN] Trait, "bu yetenekleri sağlayan her tip" için bir sözleşmedir. Burada ilk kez
-// kendi trait'imizi tanımlıyoruz; `impl StatementParser for ConfigurableCsvParser` ile
-// uygularız. Metod imzasındaki `&self` "nesneyi yalnızca ödünç al, tüketme" demektir.
-// [KIYAS] C#'taki `interface IStatementParser`'a çok benzer. Farklar: (1) Rust'ta bir tipin
-// trait'ini tipi tanımladıktan SONRA, hatta başkasının tipi için de yazabilirsin;
-// (2) trait nesneleri (`dyn`) ve genel tip sınırları (generic bound) M04 ve M06'da gelecek.
-/// Ham ekstre metnini işlemlere çeviren her şey için sözleşme.
+/// Okunmak üzere verilen dosya: adı ve ham baytları. Hiçbir şey çözülmemiştir; kodlama
+/// (CSV) ya da zip yapısı (Excel) parser'ın kendi işidir.
+#[derive(Debug, Clone, Copy)]
+pub struct StatementInput<'a> {
+    /// Yalnızca bilgi ve hata mesajı için; algılama içeriğe bakar, uzantıya GÜVENMEZ
+    /// (bir banka `.csv` uzantılı dosyaya Excel koyabilir).
+    pub file_name: &'a str,
+    pub bytes: &'a [u8],
+}
+
+// [TASARIM] Güven puanı 0-100 arası tamsayı: "bu dosya sana ne kadar benziyor?". Kesirli
+// sayı (`f64`) kullanmadık: eşitlik ve sıralama kesin olsun, iki parser'ın "aynı puan"ı
+// gerçekten aynı anlamına gelsin. 100 = beklenen TÜM sütunlar bulundu.
+/// Bir parser'ın bir dosyayı ne kadar tanıdığı (0-100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Confidence(u8);
+
+impl Confidence {
+    pub const NONE: Confidence = Confidence(0);
+    pub const FULL: Confidence = Confidence(100);
+
+    /// `found` / `total` oranını 0-100'e çevirir (aşağı yuvarlar: %99,9 "tam" sayılmasın).
+    pub fn from_ratio(found: usize, total: usize) -> Confidence {
+        if total == 0 {
+            return Confidence::NONE;
+        }
+        // `found > total` olamaz ama yine de 100'ü aşmayı engelleriz.
+        let percent = (found.min(total) * 100) / total;
+        Confidence(u8::try_from(percent).unwrap_or(100))
+    }
+
+    pub fn percent(self) -> u8 {
+        self.0
+    }
+
+    pub fn is_full(self) -> bool {
+        self == Confidence::FULL
+    }
+}
+
+impl std::fmt::Display for Confidence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "%{}", self.0)
+    }
+}
+
+/// `detect` sonucu: puan ve dosyada bulunamayan sütunlar (hata mesajında "en yakın biçim,
+/// şu sütunlar eksik" demek için).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detection {
+    pub confidence: Confidence,
+    pub missing_columns: Vec<String>,
+}
+
+impl Detection {
+    /// Hiç tanınmadı (dosya türü bile uymuyor).
+    pub fn none() -> Detection {
+        Detection {
+            confidence: Confidence::NONE,
+            missing_columns: Vec::new(),
+        }
+    }
+
+    /// Başlık sütunlarına göre puan: bulunanların oranı.
+    pub fn from_columns(required: &[&str], present: &[String]) -> Detection {
+        let missing_columns: Vec<String> = required
+            .iter()
+            .filter(|name| !present.iter().any(|header| header == **name))
+            .map(|name| (*name).to_string())
+            .collect();
+
+        Detection {
+            confidence: Confidence::from_ratio(
+                required.len() - missing_columns.len(),
+                required.len(),
+            ),
+            missing_columns,
+        }
+    }
+}
+
+// [OGREN] Trait, "bu yetenekleri sağlayan her tip" için bir sözleşmedir. `&self` "nesneyi
+// yalnızca ödünç al" demektir. Bu trait bilerek DYN UYUMLU (dyn compatible, eski adıyla
+// object safe) yazıldı: hiçbir metodu generic değil, hiçbiri `Self` döndürmüyor ve `Self: Sized`
+// gerektirmiyor. Bu yüzden `Box<dyn StatementParser>` olarak tutulabilir (bkz. `registry`).
+// Bir metot `fn parse<R: Read>(&self, r: R)` gibi generic olsaydı derleyici `dyn` kullanımını
+// reddederdi (E0038): vtable'da her `R` için ayrı bir giriş olamaz.
+// [KIYAS] C#'taki `interface IStatementParser`'a çok benzer; farkı, C#'ta arayüz üzerinden
+// çağrı HER ZAMAN dinamik, Rust'ta ise sen seçersin: generic (`T: Trait`, derleme zamanı) ya da
+// `dyn Trait` (çalışma zamanı).
+/// Ham ekstre dosyasını işlemlere çeviren her şey için sözleşme.
 pub trait StatementParser {
-    /// Metni ayrıştırır. Hatalı satırlar `ImportReport::errors` içinde toplanır;
+    /// `--bicim` ile seçilen ad.
+    fn name(&self) -> &str;
+
+    /// Biçim türü: `"CSV"` ya da `"Excel"` (`cuzdan bicimler` çıktısı için).
+    fn kind(&self) -> &'static str;
+
+    /// Tek satırlık insan okur açıklama (`cuzdan bicimler` çıktısı için).
+    fn describe(&self) -> String;
+
+    /// Dosyanın başına bakıp bu biçime ne kadar benzediğini söyler. Dosyayı TAMAMEN ayrıştırmaz,
+    /// yalnızca başlığı inceler; hata vermez (okunamayan dosya = puan 0).
+    fn detect(&self, input: &StatementInput<'_>) -> Detection;
+
+    /// Dosyayı ayrıştırır. Hatalı satırlar `ImportReport::errors` içinde toplanır;
     /// `Err`, yalnızca dosyanın tamamının okunamaz olduğu durumlarda döner.
-    fn parse_statement(&self, content: &str) -> Result<ImportReport, ImportError>;
+    fn parse(&self, input: &StatementInput<'_>) -> Result<ImportReport, ImportError>;
 }
 
 /// `FormatConfig` ile beslenen CSV ekstre ayrıştırıcısı.
@@ -90,7 +188,62 @@ enum ResolvedAmount {
 }
 
 impl StatementParser for ConfigurableCsvParser {
-    fn parse_statement(&self, content: &str) -> Result<ImportReport, ImportError> {
+    fn name(&self) -> &str {
+        &self.config.name
+    }
+
+    fn kind(&self) -> &'static str {
+        "CSV"
+    }
+
+    fn describe(&self) -> String {
+        let layout = match &self.config.columns.amount {
+            AmountLayout::Single { .. } => "tek tutar sütunu",
+            AmountLayout::DebitCredit { .. } => "borç/alacak sütunları",
+        };
+        format!(
+            "ayırıcı '{}', kodlama {}, tarih {}, {}",
+            self.config.delimiter,
+            self.config.encoding.name(),
+            self.config.date_format,
+            layout
+        )
+    }
+
+    fn detect(&self, input: &StatementInput<'_>) -> Detection {
+        // Kodlama çözülemiyorsa bu biçim değildir (UTF-8 beklerken Windows-1254 dosyası gibi).
+        let Ok(content) = self.config.encoding.decode(input.bytes) else {
+            return Detection::none();
+        };
+        // İkili dosyalar (Excel/zip) metin gibi okunup yanlışlıkla eşleşmesin.
+        if content.contains('\0') {
+            return Detection::none();
+        }
+
+        let mut reader = ReaderBuilder::new()
+            .delimiter(self.delimiter)
+            .has_headers(true)
+            .flexible(true)
+            .trim(Trim::All)
+            .from_reader(content.as_bytes());
+        let Ok(headers) = reader.headers() else {
+            return Detection::none();
+        };
+
+        let present: Vec<String> = headers.iter().map(str::to_string).collect();
+        Detection::from_columns(&self.config.columns.required_columns(), &present)
+    }
+
+    fn parse(&self, input: &StatementInput<'_>) -> Result<ImportReport, ImportError> {
+        let content = self.config.encoding.decode(input.bytes)?;
+        self.parse_text(&content)
+    }
+}
+
+impl ConfigurableCsvParser {
+    /// Çözülmüş metni ayrıştırır. Trait'in `parse`'ı baytları çözüp bunu çağırır; testler
+    /// kodlama adımını atlayıp doğrudan buraya metin verir.
+    pub fn parse_text(&self, content: &str) -> Result<ImportReport, ImportError> {
         // [OGREN] `content.as_bytes()` bir `&[u8]` verir ve `&[u8]`, `Read` trait'ini
         // uygular; yani csv okuyucusu bellekteki bir metni dosya gibi okuyabilir.
         // Parser'ın dosya yerine `&str` almasının test kolaylığı bu sayededir.
@@ -247,7 +400,7 @@ fn parse_debit_credit(debit_text: &str, credit_text: &str) -> Result<Money, RowE
 // [DIKKAT] Bazı bankalar borcu `-245,80` biçiminde, bazıları `245,80` biçiminde yazar.
 // Sütunun anlamı (borç = gider) işaretten önce gelir, o yüzden önce mutlak değer alınır.
 /// Tutarın işaretini atar.
-fn magnitude(money: Money) -> Money {
+pub(crate) fn magnitude(money: Money) -> Money {
     if money.is_negative() { -money } else { money }
 }
 
@@ -289,7 +442,7 @@ mod tests {
 
     fn parse_with(config: FormatConfig, content: &str) -> ImportReport {
         let parser = ConfigurableCsvParser::new(config).expect("geçerli yapılandırma");
-        parser.parse_statement(content).expect("başlıklar geçerli")
+        parser.parse_text(content).expect("başlıklar geçerli")
     }
 
     #[test]
@@ -417,7 +570,7 @@ mod tests {
     #[test]
     fn missing_header_column_fails_whole_import() {
         let parser = ConfigurableCsvParser::new(single_amount_config(';')).unwrap();
-        let result = parser.parse_statement("Tarih;Açıklama;Miktar\n03.11.2026;A;1,00\n");
+        let result = parser.parse_text("Tarih;Açıklama;Miktar\n03.11.2026;A;1,00\n");
 
         assert!(matches!(
             result,
@@ -428,7 +581,7 @@ mod tests {
     #[test]
     fn empty_input_reports_missing_column_not_panic() {
         let parser = ConfigurableCsvParser::new(single_amount_config(';')).unwrap();
-        assert!(parser.parse_statement("").is_err());
+        assert!(parser.parse_text("").is_err());
     }
 
     #[test]

@@ -7,10 +7,11 @@
 use std::fs;
 
 use chrono::NaiveDate;
-use cuzdan::error::RowErrorKind;
+use cuzdan::error::{ImportError, RowErrorKind};
 use cuzdan::format::FormatFile;
 use cuzdan::money::Money;
-use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
+use cuzdan::parser::{ImportReport, StatementInput};
+use cuzdan::registry::FormatRegistry;
 
 // [OGREN] `tests/` klasöründeki her dosya ayrı bir crate olarak derlenir ve kütüphaneyi
 // DIŞARIDAN kullanır: yalnızca `pub` olanları görür, tıpkı gerçek bir kullanıcı gibi.
@@ -21,17 +22,18 @@ use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
 /// Depodaki `config/bicimler.toml` ile `format_name` biçimini kurar, fixture'ı okuyup ayrıştırır.
 fn import_fixture(file_name: &str, format_name: &str) -> ImportReport {
     let config_text = fs::read_to_string("config/bicimler.toml").expect("yapılandırma okunur");
-    let format = FormatFile::from_toml_str(&config_text)
-        .expect("yapılandırma geçerli")
-        .into_format(format_name)
-        .expect("biçim tanımlı");
+    let registry = FormatRegistry::from_format_file(
+        FormatFile::from_toml_str(&config_text).expect("yapılandırma geçerli"),
+    )
+    .expect("biçimler geçerli");
+    let parser = registry.by_name(format_name).expect("biçim tanımlı");
 
     let bytes = fs::read(format!("tests/fixtures/{file_name}")).expect("fixture okunur");
-    let content = format.encoding.decode(&bytes).expect("kodlama doğru");
-
-    ConfigurableCsvParser::new(format)
-        .expect("parser kurulur")
-        .parse_statement(&content)
+    parser
+        .parse(&StatementInput {
+            file_name,
+            bytes: &bytes,
+        })
         .expect("başlıklar geçerli")
 }
 
@@ -104,13 +106,16 @@ fn windows_1254_fixture_decodes_turkish_letters() {
 fn windows_1254_fixture_is_rejected_when_read_as_utf8() {
     // Yanlış biçimi seçmek sessizce bozuk metin üretmemeli; açık bir hata vermeli.
     let config_text = fs::read_to_string("config/bicimler.toml").unwrap();
-    let wrong = FormatFile::from_toml_str(&config_text)
-        .unwrap()
-        .into_format("ornek-tek-tutar")
-        .unwrap();
+    let registry =
+        FormatRegistry::from_format_file(FormatFile::from_toml_str(&config_text).unwrap()).unwrap();
+    let wrong = registry.by_name("ornek-tek-tutar").unwrap();
 
     let bytes = fs::read("tests/fixtures/ornek_windows1254.csv").unwrap();
-    assert!(wrong.encoding.decode(&bytes).is_err());
+    let result = wrong.parse(&StatementInput {
+        file_name: "ornek_windows1254.csv",
+        bytes: &bytes,
+    });
+    assert!(matches!(result, Err(ImportError::Decode(_))));
 }
 
 // ---- M03: kural motoru + fixture'lar --------------------------------------------------------

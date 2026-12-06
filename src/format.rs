@@ -21,8 +21,12 @@ use crate::error::ConfigError;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormatFile {
-    #[serde(rename = "format")]
+    /// CSV biçimleri (`[[format]]`).
+    #[serde(rename = "format", default)]
     pub formats: Vec<FormatConfig>,
+    /// Excel biçimleri (`[[excel_format]]`).
+    #[serde(rename = "excel_format", default)]
+    pub excel_formats: Vec<ExcelFormatConfig>,
 }
 
 /// Tek bir banka ekstre biçiminin tanımı.
@@ -38,6 +42,21 @@ pub struct FormatConfig {
     /// Yazılmazsa UTF-8.
     #[serde(default)]
     pub encoding: Encoding,
+    pub columns: ColumnMapping,
+}
+
+/// Excel (`.xlsx` / `.xls`) ekstre biçiminin tanımı.
+///
+/// CSV'den farkları: ayırıcı ve kodlama yoktur (Excel kendi kodlamasını taşır); tarih hücresi
+/// gerçek tarih olabilir, `date_format` yalnızca tarih METİN olarak yazılmışsa kullanılır.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExcelFormatConfig {
+    pub name: String,
+    /// Okunacak sayfa adı; yazılmazsa ilk sayfa.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    pub date_format: String,
     pub columns: ColumnMapping,
 }
 
@@ -69,6 +88,21 @@ pub enum AmountLayout {
     DebitCredit { debit: String, credit: String },
 }
 
+impl ColumnMapping {
+    /// Başlık satırında bulunması gereken tüm sütun adları (otomatik algılama bunları sayar).
+    pub fn required_columns(&self) -> Vec<&str> {
+        let mut names = vec![self.date.as_str(), self.description.as_str()];
+        match &self.amount {
+            AmountLayout::Single { column } => names.push(column),
+            AmountLayout::DebitCredit { debit, credit } => {
+                names.push(debit);
+                names.push(credit);
+            }
+        }
+        names
+    }
+}
+
 impl FormatFile {
     /// TOML metnini okur. Dosyayı açmak çağıranın işidir (IO'yu mantıktan ayırma).
     ///
@@ -95,30 +129,6 @@ impl FormatFile {
     pub fn from_toml_str(text: &str) -> Result<FormatFile, ConfigError> {
         // `?` hata `toml::de::Error` ise `From` ile `ConfigError::Toml`'a çevirir.
         Ok(toml::from_str(text)?)
-    }
-
-    // [OGREN] `self` (referanssız) metodu nesneyi TÜKETİR: çağıran `file.into_format(..)`
-    // dedikten sonra `file`'ı artık kullanamaz (taşındı, move). Avantajı: bulunan biçimi
-    // listeden kopyalamak (`clone`) yerine doğrudan dışarı taşıyabiliriz. Rust'ta
-    // `into_*` adlandırması "tüketir" demektir (bkz. `into_iter`).
-    /// Verilen adlı biçimi listeden çıkarıp döndürür.
-    pub fn into_format(self, name: &str) -> Result<FormatConfig, ConfigError> {
-        // Hata mesajı için adları, listeyi tüketmeden ÖNCE topluyoruz. Sıra ters olsaydı
-        // `self.formats` taşınmış olacağı için derleyici bu satırı reddederdi.
-        let available = self
-            .formats
-            .iter()
-            .map(|format| format.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-
-        self.formats
-            .into_iter()
-            .find(|format| format.name == name)
-            .ok_or_else(|| ConfigError::UnknownFormat {
-                name: name.to_string(),
-                available,
-            })
     }
 }
 
@@ -184,26 +194,6 @@ credit = "Alacak"
     }
 
     #[test]
-    fn into_format_finds_by_name() {
-        let file = FormatFile::from_toml_str(SAMPLE).unwrap();
-        let format = file.into_format("cift").unwrap();
-        assert_eq!(format.delimiter, ';');
-    }
-
-    #[test]
-    fn unknown_format_lists_available_names() {
-        let file = FormatFile::from_toml_str(SAMPLE).unwrap();
-        let error = file.into_format("yok").unwrap_err();
-        assert_eq!(
-            error,
-            ConfigError::UnknownFormat {
-                name: "yok".to_string(),
-                available: "tek, cift".to_string()
-            }
-        );
-    }
-
-    #[test]
     fn rejects_unknown_layout() {
         let broken = SAMPLE.replace("single", "ucuncu_tur");
         assert!(FormatFile::from_toml_str(&broken).is_err());
@@ -220,6 +210,49 @@ credit = "Alacak"
         // `debit_credit` düzeninde `credit` yok.
         let broken = SAMPLE.replace("credit = \"Alacak\"\n", "");
         assert!(FormatFile::from_toml_str(&broken).is_err());
+    }
+
+    #[test]
+    fn excel_formats_are_read_and_optional() {
+        let with_excel = format!(
+            "{SAMPLE}
+[[excel_format]]
+name = \"x\"
+date_format = \"%d.%m.%Y\"
+
+             [excel_format.columns]
+date = \"Tarih\"
+description = \"Açıklama\"
+
+             [excel_format.columns.amount]
+layout = \"single\"
+column = \"Tutar\"
+"
+        );
+        let file = FormatFile::from_toml_str(&with_excel).unwrap();
+        assert_eq!(file.excel_formats.len(), 1);
+        assert_eq!(file.excel_formats[0].sheet, None);
+
+        // Excel bloğu olmayan eski dosyalar da geçerlidir.
+        assert!(
+            FormatFile::from_toml_str(SAMPLE)
+                .unwrap()
+                .excel_formats
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn required_columns_follow_the_amount_layout() {
+        let file = FormatFile::from_toml_str(SAMPLE).unwrap();
+        assert_eq!(
+            file.formats[0].columns.required_columns(),
+            vec!["Tarih", "Açıklama", "Tutar"]
+        );
+        assert_eq!(
+            file.formats[1].columns.required_columns(),
+            vec!["Tarih", "Açıklama", "Borç", "Alacak"]
+        );
     }
 
     #[test]
