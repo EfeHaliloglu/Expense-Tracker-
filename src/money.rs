@@ -8,6 +8,8 @@ use std::iter::Sum;
 use std::ops::{Add, Neg, Sub};
 use std::str::FromStr;
 
+use serde::{Deserialize, Deserializer};
+
 use crate::error::MoneyParseError;
 
 // [OGREN] `Money(i64)` bir "newtype"tır: tek alanlı bir tuple struct. Çalışma zamanında
@@ -40,6 +42,34 @@ impl Money {
     /// Tutarı kuruş olarak döndürür.
     pub fn kurus(self) -> i64 {
         self.0
+    }
+
+    // [DIKKAT] Kuruşta bölme bilgi kaybeder: 100,00 ₺ / 3 = 33,33 ₺ (0,01 ₺ kaybolur). Tam
+    // bölünmediğinde toplam parçaların toplamına eşit olmaz; bu yüzden yuvarlama yönünü
+    // BİLEREK seçiyoruz: yarımlar sıfırdan uzağa yuvarlanır (33,335 → 33,34; -33,335 → -33,34).
+    /// Tutarı `parts` parçaya böler, kuruşa yuvarlar. `parts == 0` ise `None`.
+    ///
+    /// # Örnek
+    /// ```
+    /// use cuzdan::money::Money;
+    ///
+    /// let total = Money::from_kurus(10_000); // 100,00 ₺
+    /// assert_eq!(total.divide_rounded(3), Some(Money::from_kurus(3_333)));
+    /// assert_eq!(total.divide_rounded(0), None);
+    /// ```
+    pub fn divide_rounded(self, parts: u32) -> Option<Money> {
+        if parts == 0 {
+            return None;
+        }
+        let divisor = i64::from(parts);
+        let half = divisor / 2;
+        // `i64::MIN`/`MAX` kenarında taşmayı önlemek için `checked_*`; sonuç yoksa `None`.
+        let adjusted = if self.0 >= 0 {
+            self.0.checked_add(half)?
+        } else {
+            self.0.checked_sub(half)?
+        };
+        Some(Money(adjusted / divisor))
     }
 
     /// Tutar sıfırdan küçükse `true` (yani bir gider).
@@ -229,6 +259,19 @@ fn parse_fraction(fraction: &str, input: &str) -> Result<i64, MoneyParseError> {
         1 => Ok(fraction.parse::<i64>().map_err(|_| invalid())? * 10),
         2 => fraction.parse::<i64>().map_err(|_| invalid()),
         _ => Err(MoneyParseError::TooManyDecimals(input.to_string())),
+    }
+}
+
+// [OGREN] `Deserialize<'de>` trait'indeki `'de` bir ÖMÜR parametresidir: "okunan veri `'de`
+// kadar yaşayan bir girdiden ödünç alınabilir". Biz bir `String` okuyup sahipli bir `Money`
+// ürettiğimiz için girdiden hiçbir şey ödünç almıyoruz; `'de`'yi yalnızca imza gereği taşıyoruz.
+// [TASARIM] Para TOML'da düz sayı değil METİN yazılır (`"3.000,00"`): hem Türkçe biçimimizi
+// hem `FromStr`'daki sıkı doğrulamayı yeniden kullanır, hem de TOML'un ondalıklı sayısı
+// (`f64`) tuzağına hiç girmeyiz (ADR 0001).
+impl<'de> Deserialize<'de> for Money {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Money, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -422,6 +465,54 @@ mod tests {
     fn does_not_panic_on_multibyte_tail() {
         // "1ş2": sondan 2. bayt `ş` karakterinin ortasına denk gelir; panik yerine hata dönmeli.
         assert!(parse("1ş2").is_err());
+    }
+
+    #[test]
+    fn divide_rounded_rounds_half_away_from_zero() {
+        assert_eq!(
+            Money::from_kurus(10_000).divide_rounded(3),
+            Some(Money::from_kurus(3_333))
+        );
+        assert_eq!(
+            Money::from_kurus(10_001).divide_rounded(3),
+            Some(Money::from_kurus(3_334))
+        );
+        assert_eq!(
+            Money::from_kurus(-10_001).divide_rounded(3),
+            Some(Money::from_kurus(-3_334))
+        );
+        assert_eq!(
+            Money::from_kurus(5).divide_rounded(2),
+            Some(Money::from_kurus(3))
+        );
+        assert_eq!(
+            Money::from_kurus(-5).divide_rounded(2),
+            Some(Money::from_kurus(-3))
+        );
+        assert_eq!(
+            Money::from_kurus(100).divide_rounded(1),
+            Some(Money::from_kurus(100))
+        );
+        assert_eq!(Money::ZERO.divide_rounded(7), Some(Money::ZERO));
+    }
+
+    #[test]
+    fn divide_by_zero_and_overflow_give_none() {
+        assert_eq!(Money::from_kurus(100).divide_rounded(0), None);
+        assert_eq!(Money::from_kurus(i64::MAX).divide_rounded(2), None);
+    }
+
+    #[test]
+    fn deserializes_from_turkish_text() {
+        #[derive(Deserialize)]
+        struct Holder {
+            amount: Money,
+        }
+        let holder: Holder = toml::from_str("amount = \"3.000,50 TL\"").unwrap();
+        assert_eq!(holder.amount, Money::from_kurus(300_050));
+        // Düz sayı reddedilir: para metin olarak yazılır.
+        assert!(toml::from_str::<Holder>("amount = 3000").is_err());
+        assert!(toml::from_str::<Holder>("amount = \"abc\"").is_err());
     }
 
     #[test]

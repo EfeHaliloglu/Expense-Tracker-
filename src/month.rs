@@ -74,6 +74,24 @@ impl YearMonth {
             .map(|first_day| YearMonth { first_day })
     }
 
+    // [OGREN] Ayın son günü = "sonraki ayın ilk günü - 1 gün". Şubat'ın 28 mi 29 mu çektiğini,
+    // artık yıl kurallarını biz hesaplamıyoruz; takvim bilgisi chrono'da. Kendi artık yıl
+    // formülümüzü yazmak (`yıl % 4 == 0 && ...`) hata kaynağıdır; kütüphaneye güveniriz.
+    /// Ayın son günü.
+    pub fn last_day(self) -> NaiveDate {
+        match self.next() {
+            // Sonraki ayın ilk gününden bir gün geri: `pred_opt` yalnızca en küçük tarihte `None`.
+            Some(next) => next.first_day.pred_opt().unwrap_or(self.first_day),
+            // chrono'nun son desteklenen ayı: ayın son günü için yedek yol.
+            None => NaiveDate::MAX,
+        }
+    }
+
+    /// Aydaki gün sayısı (28, 29, 30 ya da 31).
+    pub fn days_in_month(self) -> u32 {
+        self.last_day().day()
+    }
+
     /// Tarih bu ayın içinde mi?
     pub fn contains(self, date: NaiveDate) -> bool {
         date.year() == self.year() && date.month() == self.month()
@@ -141,6 +159,21 @@ mod tests {
         assert!(nov.contains(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()));
         assert!(!nov.contains(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()));
         assert!(!nov.contains(NaiveDate::from_ymd_opt(2025, 11, 15).unwrap()));
+    }
+
+    #[test]
+    fn last_day_and_length_handle_february_and_leap_years() {
+        assert_eq!(ym("2026-02").days_in_month(), 28);
+        assert_eq!(ym("2028-02").days_in_month(), 29);
+        // Yüzyıl kuralı: 1900 artık yıl değil, 2000 artık yıl.
+        assert_eq!(ym("1900-02").days_in_month(), 28);
+        assert_eq!(ym("2000-02").days_in_month(), 29);
+        assert_eq!(ym("2026-11").days_in_month(), 30);
+        assert_eq!(ym("2026-12").days_in_month(), 31);
+        assert_eq!(
+            ym("2026-12").last_day(),
+            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+        );
     }
 
     #[test]
