@@ -87,7 +87,7 @@ pub fn import_transactions<R: TransactionRepository>(
 
 /// Bellekte çalışan depo: testler için sahte (fake) bir implementasyon, diske hiç dokunmaz.
 ///
-/// [TASARIM] "Test dublörü" türleri: *stub* sabit cevap verir, *mock* çağrıları doğrular,
+// [TASARIM] "Test dublörü" türleri: *stub* sabit cevap verir, *mock* çağrıları doğrular,
 /// *fake* ise gerçekten çalışan basit bir alternatiftir. Bu bir fake: SQLite ile AYNI
 /// sözleşmeyi (aynı test setiyle, `tests/repository_contract.rs`) yerine getirir.
 #[derive(Debug, Clone, Default)]
