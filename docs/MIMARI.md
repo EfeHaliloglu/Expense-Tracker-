@@ -111,3 +111,30 @@ flowchart LR
 - `repository`: port, `SaveSummary`, `import_transactions<R>` (generic, statik dağıtım), `InMemoryRepository`.
 - `sqlite`: adaptör. `rusqlite`'a bağımlılık yalnızca bu dosyada; `RepositoryError` rusqlite tipi taşımaz.
 - `tests/repository_contract.rs`: iki depo aynı sözleşme testlerinden geçer.
+
+## M05: raporlar ve bütçe
+
+Okuma tarafı eklendi. Hesaplama (saf, değer döndüren) ile sunum (metin üreten) ayrı modüllerde;
+`main.rs` yalnızca bağlar.
+
+```mermaid
+flowchart LR
+    Main[main.rs: rapor / butce / islemler] --> Repo{{TransactionRepository}}
+    Main --> Report[report: MonthlyReport::build]
+    Main --> Budget[budget: Budget::evaluate]
+    Main --> Render[render: comfy-table]
+    Repo --> Report
+    Report -->|MonthlyReport değeri| Budget
+    Report --> Render
+    Budget -->|BudgetStatus listesi| Render
+    Report --> Percent[percent]
+    Report --> Month[month: YearMonth]
+    Budget --> Percent
+    Butce[(config/butce.toml)] --> Main
+```
+
+- `percent`: onda bir yüzde hassasiyetli tamsayı oran (ADR 0010).
+- `report`: `MonthlyReport` (saf `build`), `build_report` (depodan iki ay okur), `with_category`.
+- `budget`: `Budget`, `BudgetStatus`, bölmesiz eşikler (%80 uyarı, %100 aşım).
+- `render`: yalnızca sunum; `String` döndürür, test edilebilir.
+- Okuma komutları yazma yapmaz ve eksik veritabanını oluşturmaz (sorgu/komut ayrımı).

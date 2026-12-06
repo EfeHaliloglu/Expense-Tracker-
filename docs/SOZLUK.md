@@ -65,3 +65,13 @@
 | `Drop` | Drop | Değer kapsam dışına çıkınca otomatik çalışan temizlik metodu; kaynakları (bağlantı, dosya) kapatır | M04 |
 | RAII | RAII | Kaynağın ömrünü bir değerin ömrüne bağlamak; değer düşünce kaynak serbest kalır | M04 |
 | yetim kuralı | orphan rule | Bir trait'i yalnızca trait'in ya da tipin kendi crate'inde implemente edebilirsin | M04 |
+| rapor | report | Bir ayın harcamalarını özetleyen, biçimlendirme içermeyen veri (`MonthlyReport`) | M05 |
+| sunum | presentation | Veriyi ekranda gösterme katmanı (`render`); hesaplamadan ayrıdır | M05 |
+| sorgu / komut ayrımı | CQS / CQRS | Okuyan işlemler (`rapor`) ile yazan işlemleri (`ice-aktar`) ayırmak | M05 |
+| bütçe | budget | Kategori başına aylık harcama limiti | M05 |
+| eşik | threshold | Uyarının tetiklendiği sınır (%80 uyarı, %100 aşım) | M05 |
+| `BTreeMap` | BTreeMap | Anahtarları sıralı tutan sözlük; dolaşma sırası belirlidir | M05 |
+| `Ord` | Ord | Tam sıralama trait'i; `Eq` ile tutarlı olmalı | M05 |
+| kesin yakalama | precise capturing (`use<..>`) | `impl Trait` dönüşünün hangi ömürleri yakaladığını açıkça söylemek | M05 |
+| `move` closure | move closure | Yakaladığı değişkenleri ödünç almak yerine kendine taşıyan closure | M05 |
+| artık yıl | leap year | Şubat'ın 29 çektiği yıl; kural elle değil takvim kütüphanesiyle işlenir | M05 |

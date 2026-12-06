@@ -14,7 +14,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M02 — CSV içe aktarma
 - [x] M03 — Kural tabanlı kategorilendirme
 - [x] M04 — SQLite ile kalıcılık
-- [ ] M05 — Raporlar, bütçe ve alt komutlar
+- [x] M05 — Raporlar, bütçe ve alt komutlar
 - [ ] M06 — Excel ve çoklu banka biçimi
 - [ ] M07 — Workspace ve hexagonal mimari
 - [ ] M08 — Terminal arayüzü (TUI)
@@ -299,7 +299,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Registry/eklenti deseni, strateji deseni, sezgisel (heuristic) algılama.
 
-**ADR:** `0010`: Generic mi trait object mi?
+**ADR:** `0011`: Generic mi trait object mi?
 
 **Kabul kriterleri**
 - Excel fixture'ı doğru okunuyor.
@@ -339,7 +339,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Hexagonal mimari (port & adapter), bağımlılığın tersine çevrilmesi (DIP), sabit çekirdek / değişken kenarlar. Modül sınırlarını derleyiciye zorlatmak: Core yanlışlıkla SQLite'a dokunursa kod derlenmez.
 
-**ADR:** `0011`: Crate ayrımı ve bağımlılık yönü
+**ADR:** `0012`: Crate ayrımı ve bağımlılık yönü
 
 **Kabul kriterleri**
 - Tüm testler geçiyor ve CLI davranışı aynı.
@@ -405,7 +405,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Katmanlı servis (handler → servis → repository), hata eşleme, kaynak adlandırma, sayfalama, middleware.
 
-**ADR:** `0012`: Async ve veritabanı erişimi
+**ADR:** `0013`: Async ve veritabanı erişimi
 
 **Kabul kriterleri**
 - API testleri geçiyor.
@@ -439,8 +439,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Tasarım kavramları:** Olay güdümlü mimari, üretici/tüketici deseni, dayanıklılık (retry, timeout), idempotent bildirim (aynı uyarı iki kez gönderilmemeli), önbellekleme, dış servisi bir port arkasına saklamak.
 
 **ADR'ler**
-- `0013`: Çoklu para birimi modeli
-- `0014`: Bildirim teslim garantisi
+- `0014`: Çoklu para birimi modeli
+- `0015`: Bildirim teslim garantisi
 
 **Kabul kriterleri**
 - Kur servisi sahte bir HTTP sunucusuyla (`wiremock`) test ediliyor.
@@ -484,3 +484,5 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - Biçim yapılandırmasına isteğe bağlı `reference` (dekont no) sütunu: varsa parmak izi yerine kullanmak (ADR 0009)
 - Kaydedilmemiş işlem için ayrı tip (`NewTransaction`): `id` yer tutucusunu ortadan kaldırmak
 - `cuzdan yeniden-kategorile`: kurallar değişince depodaki işlemleri yeniden kategorilemek
+- Rapora hafta içi / hafta sonu karşılaştırması (M05 alıştırması)
+- `rapor --json`: raporu JSON olarak yazdırmak (M09 API ile aynı değer)
