@@ -19,6 +19,7 @@ use clap::{Parser, Subcommand};
 use cuzdan::demo::sample_transactions;
 use cuzdan::format::{FormatConfig, FormatFile};
 use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
+use cuzdan::rules::RuleSet;
 use cuzdan::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan::transaction::Transaction;
 
@@ -50,7 +51,7 @@ enum Command {
     Merhaba,
     /// Örnek işlemler üzerinden toplam gider, kategori toplamları ve en büyük harcamaları gösterir.
     Demo,
-    /// Bir banka ekstresini okuyup işlemleri tablo olarak gösterir. Henüz kayıt yapmaz.
+    /// Bir banka ekstresini okuyup kategorileyerek tablo olarak gösterir. Henüz kayıt yapmaz.
     IceAktar {
         /// Ekstre dosyasının yolu.
         file: PathBuf,
@@ -60,6 +61,9 @@ enum Command {
         /// Biçim tanımlarının bulunduğu TOML dosyası.
         #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
         config: PathBuf,
+        /// Kategori kurallarının bulunduğu TOML dosyası.
+        #[arg(long = "kurallar", default_value = "config/kurallar.toml")]
+        rules: PathBuf,
     },
 }
 
@@ -79,7 +83,8 @@ fn main() -> Result<()> {
             file,
             format,
             config,
-        } => run_import(&file, &format, &config)?,
+            rules,
+        } => run_import(&file, &format, &config, &rules)?,
     }
 
     Ok(())
@@ -114,8 +119,9 @@ En büyük 5 harcama:"
 }
 
 /// Ekstreyi okur, ayrıştırır, tabloyu ve özeti yazar.
-fn run_import(file: &Path, format_name: &str, config_path: &Path) -> Result<()> {
+fn run_import(file: &Path, format_name: &str, config_path: &Path, rules_path: &Path) -> Result<()> {
     let format = load_format(config_path, format_name)?;
+    let rules = load_rules(rules_path)?;
     let encoding = format.encoding;
 
     // `fs::read` baytları verir: kodlamayı çözmek parser'ın değil, bizim işimiz.
@@ -123,7 +129,12 @@ fn run_import(file: &Path, format_name: &str, config_path: &Path) -> Result<()> 
     let content = encoding.decode(&bytes)?;
 
     let parser = ConfigurableCsvParser::new(format)?;
-    let report = parser.parse_statement(&content)?;
+    let mut report = parser.parse_statement(&content)?;
+
+    // [OGREN] `&mut report.transactions`: listeyi değiştirilebilir ödünç veriyoruz; çağrı
+    // bitince ödünç de biter ve `report`'u yine okuyabiliriz (`print_report(&report)`).
+    // `report` değişkeninin `let mut` olması bunun için şart.
+    rules.categorize_all(&mut report.transactions);
 
     print_report(&report);
     Ok(())
@@ -144,23 +155,49 @@ fn load_format(config_path: impl AsRef<Path>, name: &str) -> Result<FormatConfig
     Ok(FormatFile::from_toml_str(&text)?.into_format(name)?)
 }
 
-/// İşlem tablosunu, hatalı satırları ve özeti yazar.
+/// Kural dosyasını okuyup doğrular.
+fn load_rules(rules_path: impl AsRef<Path>) -> Result<RuleSet> {
+    let rules_path = rules_path.as_ref();
+    let text = fs::read_to_string(rules_path)
+        .with_context(|| format!("kural dosyası okunamadı: {}", rules_path.display()))?;
+
+    Ok(RuleSet::from_toml_str(&text)?)
+}
+
+/// İşlem tablosunu, kategorisiz işlemleri, hatalı satırları ve özeti yazar.
 fn print_report(report: &ImportReport) {
     let transactions = &report.transactions;
 
     println!(
-        "{:>4}  {:<10}  {:<32} {:>16}",
-        "No", "Tarih", "Açıklama", "Tutar"
+        "{:>4}  {:<10}  {:<28} {:<12} {:>16}",
+        "No", "Tarih", "Açıklama", "Kategori", "Tutar"
     );
     for t in transactions {
         // [DIKKAT] chrono'nun `format()` sonucu genişlik/hizalama (`{:<10}`) belirteçlerini
         // yok sayar (içeride `f.pad` kullanmaz). Önce `String`'e çevirince hizalama çalışır.
         let date = t.date.format("%d.%m.%Y").to_string();
-        // `{:<32.32}`: en az 32 karakter genişlik, en fazla 32 karakter (uzun açıklamayı keser).
+        // `{:<28.28}`: en az 28 karakter genişlik, en fazla 28 karakter (uzun açıklamayı keser).
+        // `as_ref().map_or("-", ..)`: kategori yoksa tire; `as_ref` taşıma olmadan ödünç verir.
+        let category = t.category.as_ref().map_or("-", |c| c.name());
         println!(
-            "{:>4}  {:<10}  {:<32.32} {:>16}",
-            t.id, date, t.description, t.amount
+            "{:>4}  {:<10}  {:<28.28} {:<12.12} {:>16}",
+            t.id, date, t.description, category, t.amount
         );
+    }
+
+    // Kategorisi bulunamayan işlemler ayrıca listelenir: kural eklemek için ipucu.
+    let uncategorized: Vec<&Transaction> = transactions
+        .iter()
+        .filter(|t| t.category.is_none())
+        .collect();
+    if !uncategorized.is_empty() {
+        println!(
+            "
+Kategorisi bulunamayan işlemler (config/kurallar.toml'a kural eklenebilir):"
+        );
+        for t in &uncategorized {
+            println!("  {:>4}  {}", t.id, t.description);
+        }
     }
 
     if !report.errors.is_empty() {
@@ -174,7 +211,16 @@ fn print_report(report: &ImportReport) {
     println!("  Okunan işlem : {}", transactions.len());
     println!("  Hatalı satır : {}", report.errors.len());
     println!("  Toplam gelir : {}", total_income(transactions));
+    println!("  Kategorisiz  : {}", uncategorized.len());
     println!("  Toplam gider : {}", total_expense(transactions));
+
+    println!(
+        "
+Kategori başına gider:"
+    );
+    for (category, total) in expense_by_category(transactions) {
+        println!("  {category:<14} {total:>14}");
+    }
 }
 
 #[cfg(test)]
@@ -220,11 +266,13 @@ mod tests {
                         file,
                         format,
                         config,
+                        rules,
                     },
             }) => {
                 assert_eq!(file, PathBuf::from("ekstre.csv"));
                 assert_eq!(format, "x");
                 assert_eq!(config, PathBuf::from("config/bicimler.toml"));
+                assert_eq!(rules, PathBuf::from("config/kurallar.toml"));
             }
             _ => panic!("ice-aktar komutu ayrıştırılamadı"),
         }
