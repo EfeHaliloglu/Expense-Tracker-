@@ -1,11 +1,25 @@
 //! Cüzdan'ın giriş noktası (entry point).
 //!
-//! Komut satırı kabuğu: `--version`, `merhaba` ve `demo`.
-//! İleride bu dosya ince kalacak; asıl iş mantığı kütüphane modüllerinde olacak.
+//! Komut satırı kabuğu: `--version`, `merhaba`, `demo` ve `ice-aktar`.
+//! Dosya okuma ve ekrana yazma burada yapılır (IO katmanı); asıl iş mantığı kütüphane
+//! modüllerindedir ve dosya bilmez.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
+// [OGREN] `anyhow`, uygulama (binary) katmanı için "her hatayı tek tipte topla" aracıdır:
+// `anyhow::Result<T>`, `Result<T, anyhow::Error>` demektir ve `std::error::Error` uygulayan
+// HER hata `?` ile otomatik olarak ona dönüşür. Kütüphane (`src/error.rs`) ise çağıranın
+// hataya göre karar verebilmesi için `thiserror` ile TİPLİ enum'lar sunar. Kural: kütüphane
+// "ne olduğunu" söyler, uygulama "kullanıcıya ne gösterileceğine" karar verir.
+// [KIYAS] C#'ta kütüphane özel exception tipleri fırlatır, `Main` ise en dışta
+// `catch (Exception)` ile hepsini yakalayıp yazdırır; `anyhow` o son katmanın karşılığıdır.
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use cuzdan::demo::sample_transactions;
-use cuzdan::summary::{expense_by_category, top_expenses, total_expense};
+use cuzdan::format::{FormatConfig, FormatFile};
+use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
+use cuzdan::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan::transaction::Transaction;
 
 // [OGREN] `#[derive(...)]` bir derive makrosudur (macro): derleyici, tip tanımına bakıp
@@ -36,9 +50,22 @@ enum Command {
     Merhaba,
     /// Örnek işlemler üzerinden toplam gider, kategori toplamları ve en büyük harcamaları gösterir.
     Demo,
+    /// Bir banka ekstresini okuyup işlemleri tablo olarak gösterir. Henüz kayıt yapmaz.
+    IceAktar {
+        /// Ekstre dosyasının yolu.
+        file: PathBuf,
+        /// `config/bicimler.toml` içindeki biçim adı (ör. `ornek-borc-alacak`).
+        #[arg(long = "bicim")]
+        format: String,
+        /// Biçim tanımlarının bulunduğu TOML dosyası.
+        #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
+        config: PathBuf,
+    },
 }
 
-fn main() {
+// [OGREN] `main` de `Result` dönebilir. `Err` dönerse program hatayı `Error: ...` olarak
+// stderr'e yazar ve sıfırdan farklı bir çıkış koduyla biter; elle `process::exit` gerekmez.
+fn main() -> Result<()> {
     let cli = Cli::parse();
 
     // [OGREN] `match` kapsamlı (exhaustive) olmak zorundadır: enum'a yeni bir varyant
@@ -48,7 +75,14 @@ fn main() {
         // değişken sayıda argüman alabilir, format dizesini derleme zamanında denetler.
         Command::Merhaba => println!("Merhaba! Cüzdan kurulumu çalışıyor."),
         Command::Demo => run_demo(),
+        Command::IceAktar {
+            file,
+            format,
+            config,
+        } => run_import(&file, &format, &config)?,
     }
+
+    Ok(())
 }
 
 /// Örnek işlemleri özetleyip terminale yazar.
@@ -77,6 +111,70 @@ En büyük 5 harcama:"
     for t in top_expenses(&transactions, 5) {
         println!("  {}  {:<22} {:>14}", t.date, t.description, t.amount);
     }
+}
+
+/// Ekstreyi okur, ayrıştırır, tabloyu ve özeti yazar.
+fn run_import(file: &Path, format_name: &str, config_path: &Path) -> Result<()> {
+    let format = load_format(config_path, format_name)?;
+    let encoding = format.encoding;
+
+    // `fs::read` baytları verir: kodlamayı çözmek parser'ın değil, bizim işimiz.
+    let bytes = fs::read(file).with_context(|| format!("ekstre okunamadı: {}", file.display()))?;
+    let content = encoding.decode(&bytes)?;
+
+    let parser = ConfigurableCsvParser::new(format)?;
+    let report = parser.parse_statement(&content)?;
+
+    print_report(&report);
+    Ok(())
+}
+
+// [OGREN] `impl AsRef<Path>`: "yola dönüştürülebilen herhangi bir şey" demektir; çağıran
+// `&str`, `String`, `&Path` ya da `PathBuf` verebilir. Sahiplik de alınmaz. Standart
+// kütüphanedeki `fs::read` aynı kalıbı kullanır, bu yüzden tanıdık gelmeli.
+// [KIYAS] C#'ta `string path` ile `FileInfo` arasındaki aşırı yüklemelere (overload) benzer;
+// Rust'ta tek bir fonksiyon, trait sınırıyla hepsini kabul eder (genel tipler: M04).
+/// Biçim dosyasını okuyup istenen adlı biçimi döndürür.
+fn load_format(config_path: impl AsRef<Path>, name: &str) -> Result<FormatConfig> {
+    let config_path = config_path.as_ref();
+    let text = fs::read_to_string(config_path)
+        .with_context(|| format!("biçim dosyası okunamadı: {}", config_path.display()))?;
+
+    // `?`: `ConfigError`, `std::error::Error` uyguladığı için otomatik `anyhow::Error` olur.
+    Ok(FormatFile::from_toml_str(&text)?.into_format(name)?)
+}
+
+/// İşlem tablosunu, hatalı satırları ve özeti yazar.
+fn print_report(report: &ImportReport) {
+    let transactions = &report.transactions;
+
+    println!(
+        "{:>4}  {:<10}  {:<32} {:>16}",
+        "No", "Tarih", "Açıklama", "Tutar"
+    );
+    for t in transactions {
+        // [DIKKAT] chrono'nun `format()` sonucu genişlik/hizalama (`{:<10}`) belirteçlerini
+        // yok sayar (içeride `f.pad` kullanmaz). Önce `String`'e çevirince hizalama çalışır.
+        let date = t.date.format("%d.%m.%Y").to_string();
+        // `{:<32.32}`: en az 32 karakter genişlik, en fazla 32 karakter (uzun açıklamayı keser).
+        println!(
+            "{:>4}  {:<10}  {:<32.32} {:>16}",
+            t.id, date, t.description, t.amount
+        );
+    }
+
+    if !report.errors.is_empty() {
+        println!("\nHatalı satırlar (işlenmedi):");
+        for error in &report.errors {
+            println!("  {error}");
+        }
+    }
+
+    println!("\nÖzet");
+    println!("  Okunan işlem : {}", transactions.len());
+    println!("  Hatalı satır : {}", report.errors.len());
+    println!("  Toplam gelir : {}", total_income(transactions));
+    println!("  Toplam gider : {}", total_expense(transactions));
 }
 
 #[cfg(test)]
@@ -110,5 +208,30 @@ mod tests {
                 command: Command::Demo
             })
         ));
+    }
+
+    #[test]
+    fn parses_import_subcommand_with_defaults() {
+        let cli = Cli::try_parse_from(["cuzdan", "ice-aktar", "ekstre.csv", "--bicim", "x"]);
+        match cli {
+            Ok(Cli {
+                command:
+                    Command::IceAktar {
+                        file,
+                        format,
+                        config,
+                    },
+            }) => {
+                assert_eq!(file, PathBuf::from("ekstre.csv"));
+                assert_eq!(format, "x");
+                assert_eq!(config, PathBuf::from("config/bicimler.toml"));
+            }
+            _ => panic!("ice-aktar komutu ayrıştırılamadı"),
+        }
+    }
+
+    #[test]
+    fn import_requires_format_name() {
+        assert!(Cli::try_parse_from(["cuzdan", "ice-aktar", "ekstre.csv"]).is_err());
     }
 }

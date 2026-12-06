@@ -37,6 +37,15 @@ pub fn total_expense(transactions: &[Transaction]) -> Money {
         .sum()
 }
 
+/// Toplam geliri (pozitif) döndürür. Giderler dahil edilmez; sıfır tutarlı işlemler gelir sayılmaz.
+pub fn total_income(transactions: &[Transaction]) -> Money {
+    transactions
+        .iter()
+        .filter(|t| t.amount > Money::ZERO)
+        .map(|t| t.amount)
+        .sum()
+}
+
 /// Kategori başına toplam gideri (pozitif) büyükten küçüğe sıralı döndürür.
 ///
 /// Kategorisiz işlemler `Other` altında sayılır. Gideri olmayan kategoriler listede yer almaz.
@@ -96,6 +105,13 @@ mod tests {
     #[test]
     fn total_expense_of_empty_list_is_zero() {
         assert_eq!(total_expense(&[]), Money::ZERO);
+    }
+
+    #[test]
+    fn total_income_ignores_expenses_and_zero() {
+        let items = vec![tx(1, -1000, None), tx(2, 50_000, None), tx(3, 0, None)];
+        assert_eq!(total_income(&items), Money::from_kurus(50_000));
+        assert_eq!(total_income(&[]), Money::ZERO);
     }
 
     #[test]
