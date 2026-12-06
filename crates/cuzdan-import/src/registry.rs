@@ -219,12 +219,14 @@ mod tests {
                 "ornek-borc-alacak",
                 "ornek-tek-tutar",
                 "ornek-windows1254",
+                "ornek-usd",
                 "ornek-excel"
             ]
         );
         let infos = registry().infos();
         assert_eq!(infos[0].kind, "CSV");
-        assert_eq!(infos[3].kind, "Excel");
+        assert_eq!(infos[3].kind, "CSV");
+        assert_eq!(infos[4].kind, "Excel");
     }
 
     #[test]

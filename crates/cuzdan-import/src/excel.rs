@@ -13,6 +13,7 @@ use chrono::NaiveDate;
 use crate::error::{ImportError, RowError, RowErrorKind};
 use crate::format::{AmountLayout, ExcelFormatConfig};
 use crate::parser::{Detection, ImportReport, StatementInput, StatementParser, magnitude};
+use cuzdan_core::currency::Currency;
 use cuzdan_core::error::MoneyParseError;
 use cuzdan_core::money::Money;
 use cuzdan_core::transaction::Transaction;
@@ -79,6 +80,10 @@ impl StatementParser for ExcelParser {
         "Excel"
     }
 
+    fn currency(&self) -> Currency {
+        self.config.currency
+    }
+
     fn describe(&self) -> String {
         let sheet = self.config.sheet.as_deref().unwrap_or("ilk sayfa");
         let layout = match &self.config.columns.amount {
@@ -86,8 +91,8 @@ impl StatementParser for ExcelParser {
             AmountLayout::DebitCredit { .. } => "borç/alacak sütunları",
         };
         format!(
-            ".xlsx/.xls, sayfa: {sheet}, metin tarih {}, {layout}",
-            self.config.date_format
+            ".xlsx/.xls, sayfa: {sheet}, metin tarih {}, {layout}, para birimi {}",
+            self.config.date_format, self.config.currency
         )
     }
 
@@ -317,6 +322,7 @@ mod tests {
             name: "test-excel".to_string(),
             sheet: None,
             date_format: "%d.%m.%Y".to_string(),
+            currency: Currency::Try,
             columns: ColumnMapping {
                 date: "Tarih".to_string(),
                 description: "Açıklama".to_string(),

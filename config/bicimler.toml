@@ -75,3 +75,24 @@ description = "Açıklama"
 layout = "debit_credit"
 debit = "Borç"
 credit = "Alacak"
+
+# ---------------------------------------------------------------------------------------------
+# Yabancı para birimli ekstre: `currency` yazılırsa tutarlar o birimin enç küçük biriminde
+# (cent) okunur ve İÇE AKTARIMDA işlem gününün TCMB kuruyla TL'ye çevrilir; orijinal tutar
+# saklanır. Önce `cuzdan kur guncelle` ile kurlar indirilmiş olmalıdır. Desteklenenler:
+# TRY, USD, EUR, GBP. Tutar biçimi yine Türkçedir ("12,50"); ABD biçimi ("12.50") okunmaz.
+# Bu örneğin başlıkları İngilizcedir ki öteki biçimlerle karışmasın (otomatik algılama).
+# ---------------------------------------------------------------------------------------------
+[[format]]
+name = "ornek-usd"
+delimiter = ","
+date_format = "%Y-%m-%d"
+currency = "USD"
+
+[format.columns]
+date = "Date"
+description = "Merchant"
+
+[format.columns.amount]
+layout = "single"
+column = "Amount"

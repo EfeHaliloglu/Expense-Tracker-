@@ -4,6 +4,7 @@
 //! sütun eşlemesi. Yeni bir banka eklemek TOML'a bir blok eklemekten ibarettir.
 //! Neden: docs/kararlar/0005-bicimler-yapilandirma-ile.md
 
+use cuzdan_core::currency::Currency;
 use serde::Deserialize;
 
 use crate::encoding::Encoding;
@@ -42,6 +43,10 @@ pub struct FormatConfig {
     /// Yazılmazsa UTF-8.
     #[serde(default)]
     pub encoding: Encoding,
+    /// Ekstredeki tutarların para birimi. Yazılmazsa TL; başka bir birimse içe aktarımda işlem
+    /// günü kuruyla TL'ye çevrilir (docs/kararlar/0015).
+    #[serde(default)]
+    pub currency: Currency,
     pub columns: ColumnMapping,
 }
 
@@ -57,6 +62,9 @@ pub struct ExcelFormatConfig {
     #[serde(default)]
     pub sheet: Option<String>,
     pub date_format: String,
+    /// Ekstredeki tutarların para birimi (varsayılan TL).
+    #[serde(default)]
+    pub currency: Currency,
     pub columns: ColumnMapping,
 }
 

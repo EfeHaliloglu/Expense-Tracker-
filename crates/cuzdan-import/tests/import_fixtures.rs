@@ -232,3 +232,32 @@ fn kahveci_sok_goes_to_dining_because_of_priority_not_to_market() {
         Some("Market")
     );
 }
+
+// ---- M10: yabancı para birimli biçim ---------------------------------------------------------
+
+#[test]
+fn usd_format_declares_its_currency_and_reads_cents() {
+    let config_text = fs::read_to_string(root().join("config/bicimler.toml")).unwrap();
+    let registry =
+        FormatRegistry::from_format_file(FormatFile::from_toml_str(&config_text).unwrap()).unwrap();
+    // Biçim para birimini bildirir; ayrıştırıcı tutarı HAM (cent) verir, çevirmez.
+    assert_eq!(
+        registry.by_name("ornek-usd").unwrap().currency(),
+        cuzdan_core::currency::Currency::Usd
+    );
+    assert_eq!(
+        registry.by_name("ornek-tek-tutar").unwrap().currency(),
+        cuzdan_core::currency::Currency::Try
+    );
+
+    let report = import_fixture("ornek_usd.csv", "ornek-usd");
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let cents: Vec<i64> = report
+        .transactions
+        .iter()
+        .map(|t| t.amount.kurus())
+        .collect();
+    assert_eq!(cents, vec![-1_250, -999, 25_000]);
+    // Ayrıştırıcı çevirmez: orijinal tutar henüz yok.
+    assert!(report.transactions.iter().all(|t| t.original.is_none()));
+}

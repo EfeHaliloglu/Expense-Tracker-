@@ -42,6 +42,7 @@ fn every_fixture_is_detected_as_its_own_format() {
         ("ornek_borc_alacak.csv", "ornek-borc-alacak"),
         ("ornek_tek_tutar.csv", "ornek-tek-tutar"),
         ("ornek_windows1254.csv", "ornek-windows1254"),
+        ("ornek_usd.csv", "ornek-usd"),
         ("ornek_excel.xlsx", "ornek-excel"),
     ];
     for (file, format) in expected {

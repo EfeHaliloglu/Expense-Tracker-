@@ -11,6 +11,7 @@ use csv::{ReaderBuilder, StringRecord, Trim};
 
 use crate::error::{ConfigError, ImportError, RowError, RowErrorKind};
 use crate::format::{AmountLayout, FormatConfig};
+use cuzdan_core::currency::Currency;
 use cuzdan_core::money::Money;
 use cuzdan_core::transaction::Transaction;
 
@@ -140,6 +141,15 @@ pub trait StatementParser: Send + Sync {
     /// yalnızca başlığı inceler; hata vermez (okunamayan dosya = puan 0).
     fn detect(&self, input: &StatementInput<'_>) -> Detection;
 
+    /// Ekstredeki tutarların para birimi. `parse` tutarları BU birimin enç küçük biriminde (kuruş,
+    /// cent) verir; TL'ye çevirmek çağıranın işidir (`cuzdan_core::currency::convert_statement`),
+    /// çünkü kurlar ağdan/depodan gelir ve ayrıştırıcı ağı/depoyu bilmemeli.
+    // [OGREN] Varsayılan gövdeli trait metodu: uygulayan tip yazmazsa bu çalışır (C#'taki
+    // "default interface method"). `dyn` uyumluluğu bozulmaz: `self` alıyor, generic değil.
+    fn currency(&self) -> Currency {
+        Currency::Try
+    }
+
     /// Dosyayı ayrıştırır. Hatalı satırlar `ImportReport::errors` içinde toplanır;
     /// `Err`, yalnızca dosyanın tamamının okunamaz olduğu durumlarda döner.
     fn parse(&self, input: &StatementInput<'_>) -> Result<ImportReport, ImportError>;
@@ -206,17 +216,22 @@ impl StatementParser for ConfigurableCsvParser {
         "CSV"
     }
 
+    fn currency(&self) -> Currency {
+        self.config.currency
+    }
+
     fn describe(&self) -> String {
         let layout = match &self.config.columns.amount {
             AmountLayout::Single { .. } => "tek tutar sütunu",
             AmountLayout::DebitCredit { .. } => "borç/alacak sütunları",
         };
         format!(
-            "ayırıcı '{}', kodlama {}, tarih {}, {}",
+            "ayırıcı '{}', kodlama {}, tarih {}, {}, para birimi {}",
             self.config.delimiter,
             self.config.encoding.name(),
             self.config.date_format,
-            layout
+            layout,
+            self.config.currency
         )
     }
 
@@ -426,6 +441,7 @@ mod tests {
             delimiter,
             date_format: "%d.%m.%Y".to_string(),
             encoding: Encoding::Utf8,
+            currency: Currency::Try,
             columns: ColumnMapping {
                 date: "Tarih".to_string(),
                 description: "Açıklama".to_string(),
