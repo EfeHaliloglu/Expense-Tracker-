@@ -38,3 +38,17 @@
 | entegrasyon testi | integration test | `tests/` altında, kütüphaneyi dışarıdan (yalnızca `pub` API ile) deneyen test | M02 |
 | kısmi sonuç | partial result | Geçerli satırların ve hataların birlikte döndürülmesi (`ImportReport`) | M02 |
 | tüketen metod | consuming method | `self` alan ve nesneyi taşıyan metod; adı genelde `into_*` ile başlar | M02 |
+| kural motoru | rule engine | Açıklamaya bakıp ilk uyan kuralın kategorisini seçen yapı (`RuleSet`) | M03 |
+| eşleştirici | matcher | Bir metnin kurala uyup uymadığına karar veren enum (`Contains`, `StartsWith`, `Regex`) | M03 |
+| normalizasyon | normalization | Metni karşılaştırmaya hazır tek biçime indirmek (`MİGROS` → `migros`) | M03 |
+| düzenli ifade | regular expression (regex) | Metin kalıplarını anlatan mini dil; `sok` gibi | M03 |
+| kapalı küme / açık küme | closed / open set | Varyantları kodda sabit enum / kullanıcı verisinden gelen değerler (`Category(String)`) | M03 |
+| açık/kapalı ilkesi | open/closed principle | Genişlemeye açık, değişikliğe kapalı: yeni kural eklemek kodu değiştirmez | M03 |
+| öncelik | priority | Çakışan kurallarda hangisinin kazanacağını belirleyen sayı; büyük olan önce | M03 |
+| kararlı sıralama | stable sort | Eşit öğelerin göreli sırasını koruyan sıralama (`sort_by_key`) | M03 |
+| closure | closure | Çevresindeki değişkenleri yakalayabilen adsız fonksiyon: `\|x\| x + n` | M03 |
+| `Fn` / `FnMut` / `FnOnce` | Fn / FnMut / FnOnce | Closure'ın yakaladığını okuması / değiştirmesi / tüketmesi; son durumda yalnızca bir kez çağrılır | M03 |
+| `HashMap` | HashMap | Anahtar → değer sözlüğü; anahtar `Hash + Eq` olmalı, dolaşma sırası belirsizdir | M03 |
+| değiştirilebilir ödünç alma | mutable borrow (`&mut`) | Veriyi değiştirmek için ödünç almak; aynı anda tek `&mut`, yanında başka referans yok | M03 |
+| derleyici güdümlü refactor | compiler-driven refactoring | Bir tipi değiştirip derleyici hatalarını yapılacaklar listesi olarak izlemek | M03 |
+

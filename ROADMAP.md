@@ -12,7 +12,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M00 — Kurulum ve iskelet
 - [x] M01 — Alan modeli
 - [x] M02 — CSV içe aktarma
-- [ ] M03 — Kural tabanlı kategorilendirme
+- [x] M03 — Kural tabanlı kategorilendirme
 - [ ] M04 — SQLite ile kalıcılık
 - [ ] M05 — Raporlar, bütçe ve alt komutlar
 - [ ] M06 — Excel ve çoklu banka biçimi
@@ -478,3 +478,5 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - API'nin üstüne basit bir web arayüzü
 - Başlıktan önce açıklama/boş satır içeren ekstreler için biçim yapılandırmasına `skip_lines` alanı (ADR 0005'in "yapılandırmaya sığmayan ekstre" çekincesi)
 - `ice-aktar` için hatalı satırlarda sıfırdan farklı çıkış kodu seçeneği (`--katı`), betiklerde kullanım için
+- `ice-aktar --acikla`: her işlem için hangi kuralın eşleştiğini göstermek (ADR 0007: hata ayıklama kolaylığı)
+- Bütçe/kural tanımlarındaki kategori adlarını bilinen adlara karşı doğrulamak, yazım hatası uyarısı (ADR 0006)

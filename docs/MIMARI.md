@@ -62,3 +62,27 @@ flowchart LR
 - `main.rs`: `ice-aktar` komutu; `anyhow` yalnızca burada.
 - `tests/import_fixtures.rs`: sentetik fixture'larla uçtan uca testler.
 
+## M03: kural tabanlı kategorilendirme
+
+Kategori artık yapılandırmadan gelen bir ad. Kural motoru, ayrıştırıcının ürettiği işlemleri
+`main.rs` içinde kategorilendirir; parser kategoriden habersizdir.
+
+```mermaid
+flowchart LR
+    Kurallar[(config/kurallar.toml)] -->|metin| Main[main.rs: run_import]
+    Main -->|from_toml_str| Rules[rules: RuleSet]
+    Parser[parser: ImportReport] --> Main
+    Main -->|"categorize_all(&mut işlemler)"| Rules
+    Rules --> Normalize[normalize]
+    Rules --> Matcher["Matcher: Contains / StartsWith / Regex"]
+    Rules --> Category[category: Category]
+    Main --> Summary[summary: expense_by_category, HashMap]
+    Main --> Ekran[tablo + kategorisizler + özet]
+```
+
+- `normalize`: Türkçe harfe duyarlı küçültme (`İ`, `ı`, `Ş` ... → ASCII).
+- `category`: `Category(String)` newtype (ADR 0006). Boş ad oluşturulamaz.
+- `rules`: `Matcher`, `Rule`, `RuleSet`. Kurallar önceliğe göre bir kez sıralanır; ilk eşleşen kazanır (ADR 0007). Ham TOML (`RawRule`) doğrulanıp `Rule`'a çevrilir.
+- `summary::expense_by_category`: `HashMap` ile gruplama, çıktı büyükten küçüğe ve eşitlikte ada göre sıralı.
+- Bağımlılık yönü hâlâ tek yönlü: `main` → `rules`/`parser` → `transaction` → `money`/`category`.
+
