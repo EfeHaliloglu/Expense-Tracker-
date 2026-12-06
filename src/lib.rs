@@ -7,6 +7,7 @@ pub mod category;
 pub mod demo;
 pub mod encoding;
 pub mod error;
+pub mod format;
 pub mod money;
 pub mod summary;
 pub mod transaction;

@@ -1,0 +1,57 @@
+# Banka ekstre biçimleri. Yeni bir bankayı desteklemek için buraya bir [[format]] bloğu ekle.
+# Gerçek ekstre dosyaların `data/` klasöründe kalır; buraya yalnızca biçim TANIMI yazılır.
+#
+# Alanlar:
+#   name        --bicim ile seçilen ad
+#   delimiter   alan ayırıcı: ";" ya da ","
+#   date_format chrono biçimi: %d gün, %m ay, %Y yıl (ör. 31.12.2026 için "%d.%m.%Y")
+#   encoding    "utf-8" (varsayılan) ya da "windows-1254"
+#   columns     başlık satırındaki sütun adları (harfi harfine, büyük/küçük harf duyarlı)
+#
+# Tutar düzeni iki türden biridir:
+#   layout = "single"        -> column: işaretli tek sütun (gider negatif, gelir pozitif)
+#   layout = "debit_credit"  -> debit: borç (gider), credit: alacak (gelir) sütunları
+
+# `;` ayırıcılı, ayrı Borç/Alacak sütunlu örnek.
+[[format]]
+name = "ornek-borc-alacak"
+delimiter = ";"
+date_format = "%d.%m.%Y"
+
+[format.columns]
+date = "Tarih"
+description = "Açıklama"
+
+[format.columns.amount]
+layout = "debit_credit"
+debit = "Borç"
+credit = "Alacak"
+
+# `,` ayırıcılı, tek (işaretli) tutar sütunlu örnek.
+[[format]]
+name = "ornek-tek-tutar"
+delimiter = ","
+date_format = "%Y-%m-%d"
+
+[format.columns]
+date = "Tarih"
+description = "Açıklama"
+
+[format.columns.amount]
+layout = "single"
+column = "Tutar"
+
+# Windows-1254 kodlamalı dosya veren bir banka örneği.
+[[format]]
+name = "ornek-windows1254"
+delimiter = ";"
+date_format = "%d.%m.%Y"
+encoding = "windows-1254"
+
+[format.columns]
+date = "Tarih"
+description = "Açıklama"
+
+[format.columns.amount]
+layout = "single"
+column = "Tutar"
