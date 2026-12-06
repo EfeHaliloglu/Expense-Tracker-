@@ -16,10 +16,14 @@ use std::path::{Path, PathBuf};
 // `catch (Exception)` ile hepsini yakalayıp yazdırır; `anyhow` o son katmanın karşılığıdır.
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use cuzdan::budget::Budget;
 use cuzdan::demo::sample_transactions;
 use cuzdan::format::{FormatConfig, FormatFile};
+use cuzdan::month::YearMonth;
 use cuzdan::parser::{ConfigurableCsvParser, ImportReport, StatementParser};
-use cuzdan::repository::{SaveSummary, import_transactions};
+use cuzdan::render::{render_budget, render_report, render_transactions};
+use cuzdan::report::{build_report, latest_month, with_category};
+use cuzdan::repository::{SaveSummary, TransactionRepository, import_transactions};
 use cuzdan::rules::RuleSet;
 use cuzdan::sqlite::SqliteRepository;
 use cuzdan::summary::{expense_by_category, top_expenses, total_expense, total_income};
@@ -57,6 +61,30 @@ enum Command {
     Merhaba,
     /// Örnek işlemler üzerinden toplam gider, kategori toplamları ve en büyük harcamaları gösterir.
     Demo,
+    /// Bir ayın harcama raporunu gösterir: kategori toplamları, önceki aya göre değişim, en büyük harcamalar.
+    Rapor {
+        /// Ay (YYYY-AA, ör. 2026-11). Verilmezse veritabanındaki en son ay.
+        #[arg(long = "ay")]
+        month: Option<YearMonth>,
+    },
+    /// Kategori limitlerine göre bütçe durumunu gösterir (%80 sarı, %100 kırmızı).
+    Butce {
+        /// Ay (YYYY-AA). Verilmezse veritabanındaki en son ay.
+        #[arg(long = "ay")]
+        month: Option<YearMonth>,
+        /// Limitlerin bulunduğu TOML dosyası.
+        #[arg(long = "ayarlar", default_value = "config/butce.toml")]
+        budget: PathBuf,
+    },
+    /// Kayıtlı işlemleri listeler; kategoriye ve aya göre süzülebilir.
+    Islemler {
+        /// Yalnızca bu kategorideki işlemler (harf büyüklüğü önemsiz: `market`, `Market`).
+        #[arg(long = "kategori")]
+        category: Option<String>,
+        /// Yalnızca bu ay (YYYY-AA).
+        #[arg(long = "ay")]
+        month: Option<YearMonth>,
+    },
     /// Bir banka ekstresini okuyup kategorileyerek tablo olarak gösterir. Henüz kayıt yapmaz.
     IceAktar {
         /// Ekstre dosyasının yolu.
@@ -91,6 +119,11 @@ fn main() -> Result<()> {
             config,
             rules,
         } => run_import(&file, &format, &config, &rules, &cli.db)?,
+        Command::Rapor { month } => run_report(&cli.db, month)?,
+        Command::Butce { month, budget } => run_budget(&cli.db, month, &budget)?,
+        Command::Islemler { category, month } => {
+            run_transactions(&cli.db, category.as_deref(), month)?
+        }
     }
 
     Ok(())
@@ -156,6 +189,77 @@ fn run_import(
     let saved = import_transactions(&mut repo, &rules, report.transactions)?;
     print_save_summary(saved, db_path);
 
+    Ok(())
+}
+
+/// Var olan bir veritabanını okumak için açar. Dosya yoksa OLUŞTURMAZ: yanlış `--db` yolu
+/// sessizce boş bir veritabanı yaratmasın.
+fn open_existing_repository(db_path: &Path) -> Result<SqliteRepository> {
+    anyhow::ensure!(
+        db_path.exists(),
+        "veritabanı bulunamadı: {} (önce `cuzdan ice-aktar` ile bir ekstre yükleyin)",
+        db_path.display()
+    );
+    SqliteRepository::open(db_path)
+        .with_context(|| format!("veritabanı açılamadı: {}", db_path.display()))
+}
+
+/// `--ay` verilmişse onu, verilmemişse veritabanındaki en son ayı seçer.
+fn resolve_month<R: TransactionRepository>(
+    repo: &R,
+    requested: Option<YearMonth>,
+) -> Result<YearMonth> {
+    match requested {
+        Some(month) => Ok(month),
+        None => latest_month(repo)?.context(
+            "veritabanında hiç işlem yok; önce `cuzdan ice-aktar` ile bir ekstre yükleyin",
+        ),
+    }
+}
+
+fn run_report(db_path: &Path, requested: Option<YearMonth>) -> Result<()> {
+    let repo = open_existing_repository(db_path)?;
+    let month = resolve_month(&repo, requested)?;
+    let report = build_report(&repo, month)?;
+
+    print!("{}", render_report(&report));
+    Ok(())
+}
+
+fn run_budget(db_path: &Path, requested: Option<YearMonth>, budget_path: &Path) -> Result<()> {
+    let text = fs::read_to_string(budget_path)
+        .with_context(|| format!("bütçe dosyası okunamadı: {}", budget_path.display()))?;
+    let budget = Budget::from_toml_str(&text)?;
+
+    let repo = open_existing_repository(db_path)?;
+    let month = resolve_month(&repo, requested)?;
+    let report = build_report(&repo, month)?;
+
+    print!("{}", render_budget(month, &budget.evaluate(&report)));
+    Ok(())
+}
+
+fn run_transactions(
+    db_path: &Path,
+    category: Option<&str>,
+    month: Option<YearMonth>,
+) -> Result<()> {
+    let repo = open_existing_repository(db_path)?;
+
+    let transactions = match month {
+        Some(month) => repo.find_by_month(month)?,
+        None => repo.find_all()?,
+    };
+
+    // [OGREN] İki farklı yineleyici tipi (`with_category(..)` ve `.iter()`) aynı değişkene
+    // atanamaz; ikisini de `Vec<&Transaction>`'a toplayarak ortak bir tipe indiriyoruz.
+    // (Alternatif: `Box<dyn Iterator>`, M06'daki `dyn` konusu.)
+    let selected: Vec<&Transaction> = match category {
+        Some(wanted) => with_category(&transactions, wanted).collect(),
+        None => transactions.iter().collect(),
+    };
+
+    print!("{}", render_transactions(&selected));
     Ok(())
 }
 
@@ -320,6 +424,35 @@ mod tests {
             }
             _ => panic!("ice-aktar komutu ayrıştırılamadı"),
         }
+    }
+
+    #[test]
+    fn parses_report_budget_and_transactions_subcommands() {
+        let report = Cli::try_parse_from(["cuzdan", "rapor", "--ay", "2026-11"]).unwrap();
+        match report.command {
+            Command::Rapor { month } => {
+                assert_eq!(month.map(|m| m.to_string()), Some("2026-11".into()))
+            }
+            _ => panic!("rapor ayrıştırılamadı"),
+        }
+
+        let budget = Cli::try_parse_from(["cuzdan", "butce"]).unwrap();
+        assert!(matches!(budget.command, Command::Butce { month: None, .. }));
+
+        let list = Cli::try_parse_from(["cuzdan", "islemler", "--kategori", "Market"]).unwrap();
+        assert!(matches!(
+            list.command,
+            Command::Islemler {
+                category: Some(_),
+                month: None
+            }
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_month_argument() {
+        assert!(Cli::try_parse_from(["cuzdan", "rapor", "--ay", "2026-13"]).is_err());
+        assert!(Cli::try_parse_from(["cuzdan", "rapor", "--ay", "kasim"]).is_err());
     }
 
     #[test]
