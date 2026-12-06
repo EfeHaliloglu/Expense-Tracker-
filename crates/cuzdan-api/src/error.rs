@@ -7,7 +7,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use cuzdan_core::error::RepositoryError;
+use cuzdan_core::error::{CurrencyError, RepositoryError};
 use cuzdan_core::month::YearMonth;
 use cuzdan_import::error::{ConfigError, ImportError};
 use cuzdan_import::registry::DetectError;
@@ -33,6 +33,8 @@ pub enum ServiceError {
     Import(#[from] ImportError),
     #[error("depo hatası: {0}")]
     Repository(#[from] RepositoryError),
+    #[error("{0}")]
+    Currency(#[from] CurrencyError),
     #[error("API anahtarı boş olamaz")]
     EmptyApiKey,
     #[error("depo kilidi zehirlendi (başka bir istek panikledi)")]
@@ -107,6 +109,12 @@ fn describe_service_error(error: &ServiceError) -> (StatusCode, &'static str, St
         ServiceError::Import(_) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             "ekstre_okunamadi",
+            error.to_string(),
+        ),
+        // Kur eksik: istemci önce kurları güncellemeli (iç hata değil, düzeltilebilir durum).
+        ServiceError::Currency(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "kur_bulunamadi",
             error.to_string(),
         ),
         ServiceError::Repository(_)

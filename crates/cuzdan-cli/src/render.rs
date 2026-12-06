@@ -4,9 +4,11 @@
 //! ekrana yazmaz, `String` döndürür: böylece testte çıktıyı karşılaştırabiliriz ve aynı rapor
 //! ileride TUI ya da API'de başka bir renderer'la gösterilebilir.
 
+use chrono::NaiveDate;
 use comfy_table::{Cell, CellAlignment, Color, Table, presets};
 
 use cuzdan_core::budget::{BudgetLevel, BudgetStatus};
+use cuzdan_core::currency::{Currency, RateTable};
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::percent::Percent;
 use cuzdan_core::report::MonthlyReport;
@@ -157,6 +159,42 @@ pub fn render_formats(formats: &[FormatInfo]) -> String {
 }
 
 /// İşlem listesini tablo olarak üretir.
+/// Depodaki kurlardan, para birimi başına EN SON kuru gösteren tablo.
+pub fn render_rates(rates: &RateTable) -> String {
+    if rates.is_empty() {
+        return "Kayıtlı kur yok. `cuzdan kur guncelle` ile TCMB'den indirin.
+"
+        .to_string();
+    }
+
+    let mut table = new_table(&["Para birimi", "Tarih", "Kur (TL)"]);
+    for currency in Currency::FOREIGN {
+        // `NaiveDate::MAX` üst sınır olduğundan "en son kur" gelir.
+        if let Some(latest) = rates.rate_on_or_before(currency, NaiveDate::MAX) {
+            table.add_row(vec![
+                Cell::new(currency.code()),
+                Cell::new(latest.date.format("%d.%m.%Y").to_string()),
+                right(latest.rate),
+            ]);
+        }
+    }
+    format!(
+        "{table}
+{} günlük kur kaydı
+",
+        rates.len()
+    )
+}
+
+/// Tutar metni: TL karşılığı, yabancı para işlemlerinde orijinal tutar parantez içinde.
+/// Örnek: `-360,00 ₺` ya da `-360,00 ₺ (-12,00 USD)`.
+pub fn amount_text(transaction: &Transaction) -> String {
+    match transaction.original {
+        Some(original) => format!("{} ({original})", transaction.amount),
+        None => transaction.amount.to_string(),
+    }
+}
+
 pub fn render_transactions(transactions: &[&Transaction]) -> String {
     if transactions.is_empty() {
         return "Eşleşen işlem yok.\n".to_string();
@@ -169,7 +207,7 @@ pub fn render_transactions(transactions: &[&Transaction]) -> String {
             Cell::new(t.date.format("%d.%m.%Y").to_string()),
             Cell::new(&t.description),
             Cell::new(t.category.as_ref().map_or("-", |c| c.name())),
-            right(t.amount),
+            right(amount_text(t)),
         ]);
     }
     format!("{table}\n{} işlem\n", transactions.len())

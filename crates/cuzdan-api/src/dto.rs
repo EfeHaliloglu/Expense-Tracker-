@@ -5,6 +5,7 @@
 //! çeviridir. JSON anahtarları Türkçe (URL'ler gibi), Rust alan adları İngilizce.
 
 use cuzdan_core::budget::{BudgetLevel, BudgetStatus};
+use cuzdan_core::currency::CurrencyAmount;
 use cuzdan_core::money::Money;
 use cuzdan_core::percent::Percent;
 use cuzdan_core::report::CategoryLine;
@@ -63,6 +64,27 @@ impl PercentDto {
     }
 }
 
+/// Yabancı para işleminin orijinal tutarı.
+#[derive(Debug, Serialize)]
+pub struct OriginalAmountDto {
+    #[serde(rename = "kurus")]
+    pub minor: i64,
+    #[serde(rename = "para_birimi")]
+    pub currency: &'static str,
+    #[serde(rename = "metin")]
+    pub text: String,
+}
+
+impl From<CurrencyAmount> for OriginalAmountDto {
+    fn from(amount: CurrencyAmount) -> OriginalAmountDto {
+        OriginalAmountDto {
+            minor: amount.minor(),
+            currency: amount.currency().code(),
+            text: amount.to_string(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct TransactionDto {
     pub id: u32,
@@ -74,6 +96,9 @@ pub struct TransactionDto {
     pub amount: MoneyDto,
     #[serde(rename = "kategori")]
     pub category: Option<String>,
+    /// TL işlemlerde `null`; yabancı para işlemlerinde orijinal tutar (`amount` TL karşılığıdır).
+    #[serde(rename = "orijinal")]
+    pub original: Option<OriginalAmountDto>,
 }
 
 impl From<&Transaction> for TransactionDto {
@@ -87,6 +112,7 @@ impl From<&Transaction> for TransactionDto {
                 .category
                 .as_ref()
                 .map(|category| category.name().to_string()),
+            original: transaction.original.map(OriginalAmountDto::from),
         }
     }
 }

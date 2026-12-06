@@ -9,7 +9,7 @@ use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use cuzdan_core::repository::TransactionRepository;
+use cuzdan_core::repository::{RateStore, TransactionRepository};
 use serde::Deserialize;
 
 use crate::dto::{BudgetDto, BudgetStatusDto, HealthDto, ImportDto, ReportDto, TransactionPageDto};
@@ -144,7 +144,7 @@ pub async fn import_statement<R>(
     body: Bytes,
 ) -> Result<(StatusCode, Json<ImportDto>), ApiError>
 where
-    R: TransactionRepository + Send + 'static,
+    R: TransactionRepository + RateStore + Send + 'static,
 {
     let params = parse_query(query)?;
 

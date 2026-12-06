@@ -13,7 +13,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use cuzdan_api::{ApiState, router};
 use cuzdan_core::budget::Budget;
-use cuzdan_core::repository::{InMemoryRepository, TransactionRepository};
+use cuzdan_core::repository::{InMemoryRepository, RateStore, TransactionRepository};
 use cuzdan_core::rules::RuleSet;
 use cuzdan_import::format::FormatFile;
 use cuzdan_import::registry::FormatRegistry;
@@ -36,7 +36,7 @@ fn budget() -> Budget {
     Budget::from_toml_str(include_str!("../../../config/butce.toml")).unwrap()
 }
 
-fn app_with<R: TransactionRepository + Send + 'static>(repo: R) -> Router {
+fn app_with<R: TransactionRepository + RateStore + Send + 'static>(repo: R) -> Router {
     let state = ApiState::new(repo, registry(), rules(), budget(), API_KEY.to_string()).unwrap();
     router(state)
 }
@@ -425,4 +425,74 @@ async fn data_survives_across_requests_on_sqlite() {
     send(&app, post("/ice-aktar", fixture("ornek_borc_alacak.csv"))).await;
     let (_, body) = send(&app, get("/islemler")).await;
     assert_eq!(body["toplam"], 4);
+}
+
+// ---- M10: yabancı para birimli ekstre ----------------------------------------------------
+
+fn repo_with_usd_rate() -> InMemoryRepository {
+    let mut repo = InMemoryRepository::new();
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 3).unwrap();
+    let rate = cuzdan_core::currency::DailyRate::new(
+        day,
+        cuzdan_core::currency::Currency::Usd,
+        "34.1856".parse().unwrap(),
+    )
+    .unwrap();
+    repo.save_rates(&[rate]).unwrap();
+    repo
+}
+
+#[tokio::test]
+async fn usd_statement_without_rates_is_a_clear_422_and_stores_nothing() {
+    let app = app();
+    let (status, body) = send(&app, post("/ice-aktar", fixture("ornek_usd.csv"))).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["hata"]["kod"], "kur_bulunamadi");
+    assert!(
+        body["hata"]["mesaj"]
+            .as_str()
+            .unwrap()
+            .contains("cuzdan kur guncelle")
+    );
+
+    let (_, list) = send(&app, get("/islemler")).await;
+    assert_eq!(list["toplam"], 0);
+}
+
+#[tokio::test]
+async fn usd_statement_is_converted_and_the_original_amount_is_exposed() {
+    let app = app_with(repo_with_usd_rate());
+    let (status, imported) = send(&app, post("/ice-aktar", fixture("ornek_usd.csv"))).await;
+    assert_eq!(status, StatusCode::CREATED, "{imported}");
+    assert_eq!(imported["bicim"], "ornek-usd");
+
+    let (_, list) = send(&app, get("/islemler")).await;
+    let amazon = list["islemler"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["aciklama"] == "AMAZON MARKETPLACE")
+        .unwrap();
+    assert_eq!(amazon["tutar"]["kurus"], -42_732); // -12,50 USD × 34,1856
+    assert_eq!(amazon["orijinal"]["para_birimi"], "USD");
+    assert_eq!(amazon["orijinal"]["kurus"], -1_250);
+    assert_eq!(amazon["orijinal"]["metin"], "-12,50 USD");
+
+    // TL işlemlerinde `orijinal` null.
+    send(
+        &app,
+        post(
+            "/ice-aktar?bicim=ornek-borc-alacak",
+            fixture("ornek_borc_alacak.csv"),
+        ),
+    )
+    .await;
+    let (_, list) = send(&app, get("/islemler?kategori=Maaş")).await;
+    assert!(list["islemler"][0]["orijinal"].is_null());
+
+    // Rapor TL karşılıklarıyla çalışır.
+    let (status, report) = send(&app, get("/rapor/2026-11")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(report["toplam_gider"]["kurus"].as_i64().unwrap() > 0);
 }

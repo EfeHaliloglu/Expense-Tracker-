@@ -22,7 +22,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, post};
-use cuzdan_core::repository::TransactionRepository;
+use cuzdan_core::repository::{RateStore, TransactionRepository};
 
 use crate::auth::ApiKey;
 
@@ -47,7 +47,7 @@ pub const MAX_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 /// `/saglik` anahtarsız açıktır; diğer her uç nokta `x-api-key` başlığı ister.
 pub fn router<R>(state: ApiState<R>) -> Router
 where
-    R: TransactionRepository + Send + 'static,
+    R: TransactionRepository + RateStore + Send + 'static,
 {
     let api_key = ApiKey::new(state.api_key());
     let shared = Arc::new(state);

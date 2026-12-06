@@ -5,9 +5,10 @@
 //! ile testte doğrudan çağrılabilirler.
 
 use cuzdan_core::budget::{Budget, BudgetStatus};
+use cuzdan_core::currency::{Currency, convert_statement};
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::{MonthlyReport, build_report, latest_month, with_category};
-use cuzdan_core::repository::{SaveSummary, TransactionRepository, import_transactions};
+use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository, import_transactions};
 use cuzdan_core::rules::RuleSet;
 use cuzdan_core::transaction::Transaction;
 use cuzdan_import::error::RowError;
@@ -186,7 +187,7 @@ pub struct ImportOutcome {
 }
 
 /// Ekstreyi okur, kuralları uygular ve depoya kaydeder (CLI'daki `ice-aktar` ile aynı akış).
-pub fn import_statement<R: TransactionRepository>(
+pub fn import_statement<R: TransactionRepository + RateStore>(
     repo: &mut R,
     registry: &FormatRegistry,
     rules: &RuleSet,
@@ -204,8 +205,14 @@ pub fn import_statement<R: TransactionRepository>(
         Some(name) => registry.by_name(name)?,
         None => registry.detect(&input)?,
     };
-    let report = parser.parse(&input)?;
+    let mut report = parser.parse(&input)?;
     let parsed = report.transactions.len();
+
+    // Yabancı para birimli ekstre: işlem günü kuruyla TL'ye çevir (kur yoksa hiçbir şey kaydedilmez).
+    if parser.currency() != Currency::Try {
+        let rates = repo.load_rates()?;
+        report.transactions = convert_statement(report.transactions, parser.currency(), &rates)?;
+    }
     // [DIKKAT] Ekstre İÇERİĞİ (açıklama, tutar) günlüğe yazılmaz; yalnızca sayılar.
     tracing::info!(
         format = parser.name(),
