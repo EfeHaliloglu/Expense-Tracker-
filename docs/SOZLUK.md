@@ -19,3 +19,22 @@
 | `Copy` | Copy | Atamada taşınmak yerine bit bit kopyalanan basit tipler | M01 |
 | yineleyici | iterator | `.iter().filter().map().sum()` gibi zincirlenebilen değer akışı | M01 |
 | birim test | unit test | Kodla aynı dosyada, `#[cfg(test)]` içinde duran test | M01 |
+| hata türü | error type | Hatayı temsil eden tip; Rust'ta hata fırlatılmaz, `Result` içinde değer olarak döner | M02 |
+| `Result` | Result | `Ok(değer)` ya da `Err(hata)` taşıyan enum; başarısızlık olabilecek her fonksiyonun dönüş tipi | M02 |
+| `?` operatörü | question mark operator | `Err` ise fonksiyondan hemen o hatayla döner (gerekirse `From` ile dönüştürerek); `Ok` ise değeri açar | M02 |
+| tipli hata | typed error | Hatanın varyantlarını `enum` ile ayıran hata; kütüphanede `thiserror` ile yazılır | M02 |
+| `From` | From | Bir tipten diğerine dönüşüm trait'i; `?` hata dönüştürmesini bununla yapar | M02 |
+| trait | trait | Tiplerin uyması gereken davranış sözleşmesi; C#'taki interface'e benzer | M02 |
+| ayrıştırma | parsing | Metni tipli değere çevirmek (`"45,90"` → `Money`) | M02 |
+| "ayrıştır, doğrulama" | parse, don't validate | Dış veri sınırda bir kez geçerli tipe çevrilir; içeride her yerde yeniden kontrol gerekmez | M02 |
+| dize | string | Metin tipi: sahipli `String` ya da ödünç `&str` | M02 |
+| dize dilimi | string slice (`&str`) | Bir metnin kopyalanmadan ödünç alınan görünümü; fonksiyon parametreleri için varsayılan seçim | M02 |
+| sahipli dize | owned string (`String`) | Kendi belleğine sahip, büyüyebilen metin | M02 |
+| karakter kodlaması | encoding | Baytların metne nasıl çevrildiği (UTF-8, Windows-1254) | M02 |
+| serileştirme çerçevesi | serde | Struct ↔ TOML/JSON dönüşümünü derleme zamanı kod üretimiyle yapan crate | M02 |
+| etiketli enum | tagged enum | Hangi varyant olduğunu verideki bir alanın (`layout = "single"`) belirlediği enum gösterimi | M02 |
+| yapılandırma | configuration | Kodu değiştirmeden davranışı belirleyen veri (`config/bicimler.toml`) | M02 |
+| fixture | fixture | Testlerde kullanılan sabit, sentetik örnek veri dosyası (`tests/fixtures/`) | M02 |
+| entegrasyon testi | integration test | `tests/` altında, kütüphaneyi dışarıdan (yalnızca `pub` API ile) deneyen test | M02 |
+| kısmi sonuç | partial result | Geçerli satırların ve hataların birlikte döndürülmesi (`ImportReport`) | M02 |
+| tüketen metod | consuming method | `self` alan ve nesneyi taşıyan metod; adı genelde `into_*` ile başlar | M02 |

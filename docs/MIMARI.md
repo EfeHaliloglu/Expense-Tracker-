@@ -30,3 +30,35 @@ flowchart LR
 - `transaction`: `Transaction` ve `is_expense`.
 - `summary`: `total_expense`, `expense_by_category`, `top_expenses`.
 - `demo`: 15 sentetik işlem.
+
+## M02: CSV içe aktarma
+
+IO sınırı belirginleşti: dosya okuma ve kodlama çözme `main.rs`'te, ayrıştırma kütüphanede. Parser yalnızca `&str` görür.
+
+```mermaid
+flowchart LR
+    Dosya[(ekstre.csv)] -->|baytlar| Main[main.rs: run_import]
+    Toml[(config/bicimler.toml)] -->|metin| Format[format: FormatFile / FormatConfig]
+    Main --> Format
+    Format --> Main
+    Main -->|"decode(baytlar)"| Encoding[encoding: Encoding]
+    Encoding -->|UTF-8 metin| Parser[parser: ConfigurableCsvParser]
+    Format -->|FormatConfig| Parser
+    Parser --> Money[money: FromStr]
+    Parser --> Transaction
+    Parser -->|ImportReport| Main
+    Main --> Ekran[tablo + özet]
+    Error[error: tipli hatalar] -.-> Parser
+    Error -.-> Format
+    Error -.-> Encoding
+    Error -.-> Money
+```
+
+- `error`: `thiserror` ile tipli enum'lar. Dosya geneli hatalar `Err` döner, satır hataları `ImportReport::errors` içinde toplanır (ADR 0004).
+- `money`: `FromStr` ile Türkçe tutar ayrıştırma (`"1.234,56 TL"`).
+- `encoding`: UTF-8 ve Windows-1254 baytlarını metne çevirir.
+- `format`: `config/bicimler.toml` modelleri; `AmountLayout` etiketli enum'u (ADR 0005).
+- `parser`: `StatementParser` trait'i ve `ConfigurableCsvParser`. Dosya bilmez.
+- `main.rs`: `ice-aktar` komutu; `anyhow` yalnızca burada.
+- `tests/import_fixtures.rs`: sentetik fixture'larla uçtan uca testler.
+

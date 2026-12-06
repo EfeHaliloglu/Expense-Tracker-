@@ -11,7 +11,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 - [x] M00 — Kurulum ve iskelet
 - [x] M01 — Alan modeli
-- [ ] M02 — CSV içe aktarma
+- [x] M02 — CSV içe aktarma
 - [ ] M03 — Kural tabanlı kategorilendirme
 - [ ] M04 — SQLite ile kalıcılık
 - [ ] M05 — Raporlar, bütçe ve alt komutlar
@@ -157,8 +157,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - Hataları toplamak ile ilk hatada durmak arasındaki fark.
 
 **ADR'ler**
-- `0003`: Hata yönetimi stratejisi
-- `0004`: Banka biçimlerinin kodla mı yapılandırmayla mı tanımlanacağı
+- `0004`: Hata yönetimi stratejisi
+- `0005`: Banka biçimlerinin kodla mı yapılandırmayla mı tanımlanacağı
 
 **Kabul kriterleri**
 - Üç fixture da doğru ayrışıyor.
@@ -193,8 +193,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Tasarım kavramları:** Kural motoru; öncelik ve çakışma çözümü; yapılandırma ile kod arasındaki sınır; açık/kapalı ilkesi.
 
 **ADR'ler**
-- `0005`: Kategori için enum mı newtype mı?
-- `0006`: Kural eşleşme sırası ve çakışma çözümü
+- `0006`: Kategori için enum mı newtype mı?
+- `0007`: Kural eşleşme sırası ve çakışma çözümü
 
 **Kabul kriterleri**
 - Normalizasyon testleri var: `İSTANBUL`, `ŞOK`, `IĞDIR` / `ığdır`.
@@ -233,8 +233,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Tasarım kavramları:** Repository deseni, port & adapter'a giriş, idempotency, test dublörü (fake), migration.
 
 **ADR'ler**
-- `0007`: Migration yaklaşımı
-- `0008`: İşlem kimliği ve parmak izi
+- `0008`: Migration yaklaşımı
+- `0009`: İşlem kimliği ve parmak izi
 
 **Kabul kriterleri**
 - Aynı dosyayı iki kez içe aktarmak çift kayıt üretmiyor (test).
@@ -299,7 +299,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Registry/eklenti deseni, strateji deseni, sezgisel (heuristic) algılama.
 
-**ADR:** `0009`: Generic mi trait object mi?
+**ADR:** `0010`: Generic mi trait object mi?
 
 **Kabul kriterleri**
 - Excel fixture'ı doğru okunuyor.
@@ -339,7 +339,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Hexagonal mimari (port & adapter), bağımlılığın tersine çevrilmesi (DIP), sabit çekirdek / değişken kenarlar. Modül sınırlarını derleyiciye zorlatmak: Core yanlışlıkla SQLite'a dokunursa kod derlenmez.
 
-**ADR:** `0010`: Crate ayrımı ve bağımlılık yönü
+**ADR:** `0011`: Crate ayrımı ve bağımlılık yönü
 
 **Kabul kriterleri**
 - Tüm testler geçiyor ve CLI davranışı aynı.
@@ -405,7 +405,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Tasarım kavramları:** Katmanlı servis (handler → servis → repository), hata eşleme, kaynak adlandırma, sayfalama, middleware.
 
-**ADR:** `0011`: Async ve veritabanı erişimi
+**ADR:** `0012`: Async ve veritabanı erişimi
 
 **Kabul kriterleri**
 - API testleri geçiyor.
@@ -439,8 +439,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Tasarım kavramları:** Olay güdümlü mimari, üretici/tüketici deseni, dayanıklılık (retry, timeout), idempotent bildirim (aynı uyarı iki kez gönderilmemeli), önbellekleme, dış servisi bir port arkasına saklamak.
 
 **ADR'ler**
-- `0012`: Çoklu para birimi modeli
-- `0013`: Bildirim teslim garantisi
+- `0013`: Çoklu para birimi modeli
+- `0014`: Bildirim teslim garantisi
 
 **Kabul kriterleri**
 - Kur servisi sahte bir HTTP sunucusuyla (`wiremock`) test ediliyor.
@@ -476,3 +476,5 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - Taksitli işlemleri tanıma
 - PDF ekstre okuma
 - API'nin üstüne basit bir web arayüzü
+- Başlıktan önce açıklama/boş satır içeren ekstreler için biçim yapılandırmasına `skip_lines` alanı (ADR 0005'in "yapılandırmaya sığmayan ekstre" çekincesi)
+- `ice-aktar` için hatalı satırlarda sıfırdan farklı çıkış kodu seçeneği (`--katı`), betiklerde kullanım için
