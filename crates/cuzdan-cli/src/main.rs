@@ -4,6 +4,7 @@
 //! Dosya okuma ve ekrana yazma burada yapılır (IO katmanı); asıl iş mantığı kütüphane
 //! modüllerindedir ve dosya bilmez.
 
+mod paths;
 mod render;
 
 use std::fs;
@@ -55,7 +56,7 @@ use std::time::Duration;
 )]
 struct Cli {
     /// SQLite veritabanı dosyası. Yoksa oluşturulur (klasörüyle birlikte).
-    #[arg(long, global = true, default_value = "data/cuzdan.db")]
+    #[arg(long, global = true, default_value_os_t = paths::database_file())]
     db: PathBuf,
 
     #[command(subcommand)]
@@ -84,16 +85,16 @@ enum Command {
         #[arg(long = "ay")]
         month: Option<YearMonth>,
         /// Limitlerin bulunduğu TOML dosyası.
-        #[arg(long = "ayarlar", default_value = "config/butce.toml")]
+        #[arg(long = "ayarlar", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
     },
     /// Etkileşimli terminal arayüzünü açar: özet, işlem listesi, kategorisizler ve elle kategori atama.
     Tui {
         /// Yeni kuralların ekleneceği kural dosyası.
-        #[arg(long = "kurallar", default_value = "config/kurallar.toml")]
+        #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
         rules: PathBuf,
         /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
-        #[arg(long = "butce", default_value = "config/butce.toml")]
+        #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
     },
     /// HTTP API sunucusunu başlatır (JSON). Anahtar `CUZDAN_API_KEY` ortam değişkeninden okunur.
@@ -102,13 +103,13 @@ enum Command {
         #[arg(long = "adres", default_value = "127.0.0.1:3000")]
         address: SocketAddr,
         /// Biçim tanımlarının bulunduğu TOML dosyası.
-        #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
+        #[arg(long = "ayarlar", default_value_os_t = paths::config_file("bicimler.toml"))]
         config: PathBuf,
         /// Kategori kurallarının bulunduğu TOML dosyası.
-        #[arg(long = "kurallar", default_value = "config/kurallar.toml")]
+        #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
         rules: PathBuf,
         /// Bütçe limitleri (dosya yoksa bütçe boş döner).
-        #[arg(long = "butce", default_value = "config/butce.toml")]
+        #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
     },
     /// Döviz kurları: TCMB'den günlük kurları indirir ya da kayıtlı kurları gösterir.
@@ -121,7 +122,7 @@ enum Command {
     /// yoksa uyarılar yalnızca günlüğe yazılır. Ctrl+C ile düzgün kapanır.
     Servis {
         /// Bütçe limitleri.
-        #[arg(long = "butce", default_value = "config/butce.toml")]
+        #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
         /// Kurların kaç saatte bir yenileneceği.
         #[arg(long = "kur-saat", default_value_t = 24)]
@@ -133,7 +134,7 @@ enum Command {
     /// Tanımlı ekstre biçimlerini (CSV ve Excel) listeler.
     Bicimler {
         /// Biçim tanımlarının bulunduğu TOML dosyası.
-        #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
+        #[arg(long = "ayarlar", default_value_os_t = paths::config_file("bicimler.toml"))]
         config: PathBuf,
     },
     /// Kayıtlı işlemleri listeler; kategoriye ve aya göre süzülebilir.
@@ -154,10 +155,10 @@ enum Command {
         #[arg(long = "bicim")]
         format: Option<String>,
         /// Biçim tanımlarının bulunduğu TOML dosyası.
-        #[arg(long = "ayarlar", default_value = "config/bicimler.toml")]
+        #[arg(long = "ayarlar", default_value_os_t = paths::config_file("bicimler.toml"))]
         config: PathBuf,
         /// Kategori kurallarının bulunduğu TOML dosyası.
-        #[arg(long = "kurallar", default_value = "config/kurallar.toml")]
+        #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
         rules: PathBuf,
     },
 }
@@ -703,9 +704,9 @@ mod tests {
             }) => {
                 assert_eq!(file, PathBuf::from("ekstre.csv"));
                 assert_eq!(format.as_deref(), Some("x"));
-                assert_eq!(config, PathBuf::from("config/bicimler.toml"));
-                assert_eq!(rules, PathBuf::from("config/kurallar.toml"));
-                assert_eq!(db, PathBuf::from("data/cuzdan.db"));
+                assert_eq!(config, paths::config_file("bicimler.toml"));
+                assert_eq!(rules, paths::config_file("kurallar.toml"));
+                assert_eq!(db, paths::database_file());
             }
             _ => panic!("ice-aktar komutu ayrıştırılamadı"),
         }
@@ -728,8 +729,8 @@ mod tests {
         let cli = Cli::try_parse_from(["cuzdan", "tui"]).unwrap();
         match cli.command {
             Command::Tui { rules, budget } => {
-                assert_eq!(rules, PathBuf::from("config/kurallar.toml"));
-                assert_eq!(budget, PathBuf::from("config/butce.toml"));
+                assert_eq!(rules, paths::config_file("kurallar.toml"));
+                assert_eq!(budget, paths::config_file("butce.toml"));
             }
             _ => panic!("tui ayrıştırılamadı"),
         }
