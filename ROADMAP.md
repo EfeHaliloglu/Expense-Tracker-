@@ -15,7 +15,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M03 — Kural tabanlı kategorilendirme
 - [x] M04 — SQLite ile kalıcılık
 - [x] M05 — Raporlar, bütçe ve alt komutlar
-- [ ] M06 — Excel ve çoklu banka biçimi
+- [x] M06 — Excel ve çoklu banka biçimi
 - [ ] M07 — Workspace ve hexagonal mimari
 - [ ] M08 — Terminal arayüzü (TUI)
 - [ ] M09 — Web API (async)
@@ -486,3 +486,6 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - `cuzdan yeniden-kategorile`: kurallar değişince depodaki işlemleri yeniden kategorilemek
 - Rapora hafta içi / hafta sonu karşılaştırması (M05 alıştırması)
 - `rapor --json`: raporu JSON olarak yazdırmak (M09 API ile aynı değer)
+- `.xls` (eski Excel) için sentetik fixture: üretim aracı bulunursa `ornek_excel.xls` ekle (M06 sınırı)
+- Excel için `skip_lines` / başlık satırını otomatik bulma (ADR 0011 sınır 3)
+- Çok sayfalı Excel: tüm sayfaları birleştirme ya da sayfa başına biçim

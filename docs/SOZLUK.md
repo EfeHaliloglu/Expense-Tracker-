@@ -75,3 +75,13 @@
 | kesin yakalama | precise capturing (`use<..>`) | `impl Trait` dönüşünün hangi ömürleri yakaladığını açıkça söylemek | M05 |
 | `move` closure | move closure | Yakaladığı değişkenleri ödünç almak yerine kendine taşıyan closure | M05 |
 | artık yıl | leap year | Şubat'ın 29 çektiği yıl; kural elle değil takvim kütüphanesiyle işlenir | M05 |
+| trait nesnesi | trait object (`dyn Trait`) | Somut tipi çalışma zamanında bilinen, çağrıları vtable üzerinden giden değer | M06 |
+| vtable | vtable | `dyn` çağrılarında doğru metodu bulmak için kullanılan işaretçi tablosu | M06 |
+| dyn uyumluluğu | dyn compatibility (object safety) | Bir trait'in `dyn` olarak kullanılabilme koşulu: generic metot ve `Self` dönüşü yok | M06 |
+| statik dağıtım | static dispatch | Çağrılan fonksiyonun derleme zamanında seçilmesi (generic) | M06 |
+| dinamik dağıtım | dynamic dispatch | Çağrılan fonksiyonun çalışma zamanında vtable'dan seçilmesi (`dyn`) | M06 |
+| şişman işaretçi | fat pointer | Veri işaretçisi + vtable işaretçisi taşıyan `&dyn`/`Box<dyn>` | M06 |
+| kayıt defteri | registry | Biçim parser'larını tek listede tutup ada ya da içeriğe göre seçen yapı | M06 |
+| sezgisel algılama | heuristic detection | Dosyanın başlığına bakıp güven puanı ile biçim seçme | M06 |
+| güven puanı | confidence | Bir parser'ın dosyayı ne kadar tanıdığı (0-100) | M06 |
+| `Box<T>` | Box | Değeri heap'e koyan, sahipli ve sabit boyutlu işaretçi | M06 |

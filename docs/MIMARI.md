@@ -138,3 +138,24 @@ flowchart LR
 - `budget`: `Budget`, `BudgetStatus`, bölmesiz eşikler (%80 uyarı, %100 aşım).
 - `render`: yalnızca sunum; `String` döndürür, test edilebilir.
 - Okuma komutları yazma yapmaz ve eksik veritabanını oluşturmaz (sorgu/komut ayrımı).
+
+## M06: çoklu biçim, Excel ve otomatik algılama
+
+`ice-aktar` artık tek bir CSV parser'ı değil, bir kayıt defteri kullanır. Parser'lar dosya
+AÇMAZ; baytları (`StatementInput`) alır.
+
+```mermaid
+flowchart LR
+    Main[main.rs: ice-aktar / bicimler] --> Reg[registry: FormatRegistry]
+    Cfg[(config/bicimler.toml)] --> Reg
+    Reg -->|"Vec&lt;Box&lt;dyn StatementParser&gt;&gt;"| Csv[ConfigurableCsvParser]
+    Reg --> Xls[ExcelParser / calamine]
+    Main -->|"--bicim yok: detect"| Reg
+    Csv --> Rep[ImportReport]
+    Xls --> Rep
+    Rep --> Rules[RuleSet] --> Repo{{TransactionRepository}}
+```
+
+- `StatementParser` (dyn uyumlu): `name`, `kind`, `describe`, `detect`, `parse`.
+- `detect` tam puan veren tek biçimi seçer; belirsiz ya da tanınmayan dosyada hata ve en yakın iki biçim (ADR 0011).
+- Tür çalışma zamanında seçildiği için `dyn`; repository derleme zamanında seçildiği için generic kaldı.
