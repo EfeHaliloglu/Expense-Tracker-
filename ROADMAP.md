@@ -25,7 +25,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Masaüstü arayüzü (ikinci kısım)**
 
 - [x] M12 — Arayüz tasarımı ve prototip
-- [ ] M13 — Masaüstü iskeleti (`cuzdan-gui`)
+- [x] M13 — Masaüstü iskeleti (`cuzdan-gui`)
 - [ ] M14 — Özet ekranı ve grafikler
 - [ ] M15 — İşlemler tablosu
 - [ ] M16 — Kategorisiz kutusu ve kurallar
@@ -692,6 +692,9 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - API: `.env` dosyasından `CUZDAN_API_KEY` okumak (dotenvy); `PATCH /islemler/{id}` ile kategori güncelleme (`set_category` portu hazır)
 - Kategori/kural dosyasını (`kurallar.toml`) çalışırken yeniden yükleme (API ve TUI için)
 - M10: e-posta `Notifier` adaptörü (ROADMAP alıştırması); birden çok kanal için `AlertKey`'e kanal adı
+- Çekirdeğin `Percent` yazımını Türkçeleştirmek (`%12,3`; şu an `12,3%`). CLI ve API çıktısı da değişir; GUI kendi yazımını `format::percent` ile yapıyor (M13)
+- GUI: sayım sorguları (`count_uncategorized`, ay aralığı) depo port'una; `data::load` şu an her yüklemede `find_all` okuyor, 100.000 işlemde ölçülmeli (M15 ile)
+- GUI: Linux'ta pencere açılış duman testi (Xvfb ile CI'da `cuzdan gui` başlatıp kapatmak)
 - M10: geri çekilmeye jitter (rastgele sapma) eklemek; `broadcast` kanalıyla birden çok abone
 - M10: TUI'de yabancı para orijinal tutarını göstermek; `api --worker` ile API ve servisi tek süreçte çalıştırmak
 - M10: bankanın verdiği TL karşılığı sütununu (`reference` benzeri) kurdan önce kullanmak; satır başına para birimi; kur düzelince eski işlemleri yeniden hesaplamak
