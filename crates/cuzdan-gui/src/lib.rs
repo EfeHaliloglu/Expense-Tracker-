@@ -1,9 +1,15 @@
 //! Cüzdan masaüstü arayüzü (iced).
 //!
 //! Mimarideki yeri: `cuzdan-tui` ile aynı katmanda, çekirdeğe yalnızca port'lar üzerinden bağlanan
-//! bir adaptör. Tasarım: `docs/tasarim/`, teknoloji kararı: ADR 0018.
+//! bir adaptör. Elm mimarisi dört modüle bölünmüştür: `state` (durum + saf `update`), `view`
+//! (çizim), `data` (depodan saf yükleme), `app` (iced ve arka plan görevleri). Tasarım:
+//! `docs/tasarim/`, teknoloji kararı: ADR 0018, veritabanı erişimi: ADR 0019.
 
+mod app;
 pub mod data;
 pub mod format;
 pub mod state;
 pub mod theme;
+mod view;
+
+pub use app::{GuiConfig, GuiError, run};
