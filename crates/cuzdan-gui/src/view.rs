@@ -19,7 +19,7 @@ use crate::state::{Data, Message, Screen, State};
 use crate::theme::{self, Palette, size, space};
 
 // [OGREN] `Element<'a, Message>`: iced'de her widget sonunda bu tipe dönüşür. `'a` ömrü, widget
-// ağacının durumdan ÖDÜNÇ aldığı verinin (ör. `text(&snapshot.month_name)`) ne kadar yaşayacağını
+// ağacının durumdan ÖDÜNÇ aldığı verinin (ör. `text(line.category.name())`) ne kadar yaşayacağını
 // söyler: ağaç en fazla durum kadar yaşayabilir. iced her çizimde `view`'ı yeniden çağırıp ağacı
 // baştan kurduğu için bu ödünç hiçbir zaman sorun olmaz; derleyici yalnızca ağacın durumdan uzun
 // yaşamadığını kontrol eder. Biz çoğu yerde `String` (sahip olunan veri) ürettiğimiz için ödünç
