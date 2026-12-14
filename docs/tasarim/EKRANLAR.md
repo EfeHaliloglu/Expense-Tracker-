@@ -1,0 +1,132 @@
+# Ekranlar ve akışlar
+
+Her ekran için amaç, içerik, etkileşim ve durumlar. "Veri" satırı, ekrandaki bilginin çekirdekte
+nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranların görseli prototipte:
+<https://claude.ai/artifact/VJvt7DCbJfQKv88NGwBun9>.
+
+## Ortak iskelet
+
+- **Kenar çubuğu** (216 px): Görünüm grubu (Özet `1`, İşlemler `2`, Kategorisiz `3`, Bütçe `4`),
+  Veri grubu (İçe aktar `5`, Kurallar `6`), altta Ayarlar `7` ve durum satırları (son kur zamanı,
+  veritabanı ve işlem sayısı). Kategorisiz öğesinde bekleyen sayısını gösteren rozet var; sayı 0
+  ise rozet gizlenir.
+- **Üst çubuk** (56 px): ekran adı, ay seçici (`←`/`→`; gelecek aya geçilemez), arama/komut
+  düğmesi (`Ctrl+K`), birincil eylem (çoğu ekranda "İçe aktar").
+- **Seçili ay** bütün ekranlarda ortaktır; bir ekranda ay değişince diğerleri de değişir.
+- **Bildirim balonu** (toast) sol altta 5 sn durur, "Geri al" bağlantısı taşıyabilir.
+
+## 1. Özet (M14)
+
+**Amaç:** "Bu ay param nereye gidiyor, ay sonunda ne olacak?" sorusuna tek bakışta cevap.
+
+- **Özet şeridi:** Gider (geçen ayın *aynı dönemiyle* karşılaştırma, ay sürüyorsa tam ayla
+  değil), Gelir, Net (artıysa `gelir` rengi), Kategorisiz (sayı + tutar, tıklanınca Kategorisiz ekranı).
+- **Birikimli harcama:** bu ay düz çizgi, geçen ay kesikli çizgi; bugünün noktası ve değeri çizginin
+  ucunda yazılı (ayrı bir açıklama kutusu yok).
+- **Kategoriler:** yatay çubuklar, en büyükten küçüğe; çubuk boyu en büyük kategoriye göre, yanında
+  tutar ve pay yüzdesi. Kategorisiz de listede, gri renkte.
+- **En büyük harcamalar:** 5 satırlık tablo; "Tüm işlemler →".
+- **Bütçe:** limitli kategoriler, en riskli üstte. Göstergede siyah dikey çizgi = ayın geçen kısmı.
+- **Durumlar:** Boş veritabanı → İlk açılış ekranı. Seçili ayda işlem yok → "Aralık 2026'da işlem
+  yok" ve önceki aya geçme bağlantısı. Yükleniyor → özet şeridinde `—`, grafik yerinde ince çizgi.
+- **Veri:** `MonthlyReport` (M05), `Budget::evaluate`, günlük birikimli toplam için yeni saf
+  fonksiyon (`ChartModel`, M14).
+
+## 2. İşlemler (M15)
+
+**Amaç:** Bir işlemi bulmak ve nedenini anlamak.
+
+- Araç satırı: açıklamada arama (`/`, Türkçe harf duyarsız), kategori süzgeç düğmeleri
+  (Tümü, Kategorisiz, kategoriler), sağda süzülen işlem sayısı ve toplamı.
+- Tablo: Tarih, Açıklama, Kategori, Tutar. Tarih ve Tutar başlıkları sıralar (tekrar tıklama yönü
+  çevirir). Seçili satır `secili` zeminli.
+- Sağ panel: seçili işlemin tarihi, açıklaması, tutarı; **kategorinin nedeni** ("Kural: açıklama
+  "migros" içeriyor" ya da "Hiçbir kural eşleşmedi"), kaynak dosya ve satır, biçim, parmak izi;
+  "Kategoriyi değiştir".
+- Klavye: `j`/`k` gez, `/` ara, `Enter` düzenle, `Esc` aramayı temizle.
+- **Durumlar:** Süzgeçle eşleşen yok → "Bu süzgeçle eşleşen işlem yok" + nasıl gevşetileceği.
+- **Veri:** `find_by_month`; "nedeni" için kural motorunun hangi kuralın eşleştiğini döndürmesi
+  gerekir (Fikir Havuzu'ndaki `--acikla`, M15'te eklenir). Kaynak dosya/satır şu an saklanmıyor:
+  M15 planında karar verilecek (saklamak bir şema göçü ister).
+
+## 3. Kategorisiz (M16)
+
+**Amaç:** Tanınmayan işlemleri hızla sınıflandırmak ve bunu kalıcı kurala çevirmek.
+
+- Solda bekleyen işlemler listesi (`○` bekliyor, `●` şu an, `✓` bitti + seçilen kategori).
+- Ortada işlemin açıklaması ve tutarı büyük, altında kategori düğmeleri (`1`–`7`, `8` yeni kategori),
+  "Şimdilik atla" (`S`).
+- Kategori seçilince **kural paneli**: "Benzer işlemler için kural ekle" (varsayılan açık),
+  eşleşme türü (içeriyor / ile başlıyor / düzenli ifade), önerilen kalıp (düzenlenebilir),
+  eklenecek TOML bloğunun önizlemesi.
+- **Canlı önizleme:** kalıp değiştikçe "Bu kural N kayıtlı işlemle daha eşleşiyor" ve ilk eşleşenler.
+  Eşleşenlerden başka kategoride olanlar varsa sarı uyarı ("kural onları değiştirmez"). Eşleşen
+  kategorisiz işlemlere de uygulama seçeneği.
+- `Enter` kaydet ve sonraki; `Ctrl+Z` son atamayı ve eklenen kuralı geri alır (balonda da "Geri al").
+- Geçersiz düzenli ifade → kutu kırmızı kenarlı, kaydet düğmesi devre dışı.
+- **Durumlar:** Hepsi bitti → "kategorisiz işlem kalmadı" özeti (kaç işlem, kaç kural).
+- **Veri:** `find_uncategorized`, `set_category`, `rules::suggest_pattern` (M08). Önizleme için
+  depoya yazmayan saf bir eşleştirme fonksiyonu (M16). Geri alma: komut nesneleri (ADR 0020, M16).
+
+## 4. İçe aktar (M17)
+
+**Amaç:** Ekstreyi güvenle, ne olacağını görerek içeri almak.
+
+- Adım 1 **Dosya:** sürükle-bırak alanı + "Dosya seç…" (`Ctrl+O`), desteklenen biçimler; altında
+  son içe aktarmalar.
+- Adım 2 **Önizleme:** dosya adı, boyutu, çözülen kodlama; algılanan biçim (değiştirilebilir).
+  Özet şeridi: kaydedilecek, zaten kayıtlı (parmak izi aynı), hatalı satır, kategorisiz kalacak.
+  Hatalı satırlar ham hâli ve Türkçe nedeniyle. İlk satırlar tablosu (durum sütunuyla).
+  "N işlemi kaydet" / "Vazgeç" (vazgeçince veritabanı değişmez).
+- Adım 3 **Bitti:** sonuç cümlesi; "Kategorisiz işlemleri sınıflandır", "Özete git", "Başka dosya".
+- **Durumlar:** Biçim tanınmadı → biçim seçtiren hata; dosya 10 MiB'den büyük → reddedilir;
+  yabancı para ve kur yok → "Önce kurları güncelle" ve Ayarlar'a bağlantı.
+- **Veri:** `cuzdan-import` kayıt defteri ve algılama (M06), parmak izi (M04). Kaydetmeden
+  "zaten kayıtlı" saymak için depoda parmak izi sorgusu gerekir (M17).
+
+## 5. Bütçe (M18)
+
+**Amaç:** Limitleri görmek ve değiştirmek.
+
+- Özet şeridi: limitli kategorilerde harcanan, toplam limit, durum (aşıldı / yakın / yolunda sayısı).
+- Tablo: Kategori, Aylık limit, Harcanan, Kullanım (gösterge + "%92,0 · 238,65 kaldı"),
+  "Bu hızla ay sonunda" (doğrusal tahmin ve limiti aşıp aşmayacağı). En riskli üstte.
+- "Limitleri düzenle" → limit hücreleri giriş kutusuna döner; tutar `Money::from_str` kurallarıyla
+  denetlenir, geçersizse kırmızı kenar ve kaydet kapalı. Kaydedince `butce.toml` yorumları korunarak
+  güncellenir.
+- Limiti olmayan kategoriler ve "Limit ekle".
+- **Veri:** `Budget`, `BudgetStatus`; ay sonu tahmini için yeni saf fonksiyon (M18). Tahmin tamsayı
+  kuruşla yapılır (`f64` yok).
+
+## 6. Kurallar (M16)
+
+**Amaç:** Kural setini anlamak ve hata ayıklamak.
+
+- Tablo, **denenme sırasıyla**: #, Kategori, Öncelik, Eşleşme (tür + kalıplar), Bu ay kaç işlemi
+  yakaladığı (0 ise kırmızı: gereksiz olabilir), Denemede sonucu.
+- Sağda "Bir açıklama dene": yazılan metin, normalize edilmiş hâli, kazanan kural ve nedeni;
+  eşleşip sırası gelmeyen kurallar sarı ("eşleşirdi, sırası gelmedi"). ADR 0007'deki "ilk eşleşen
+  kazanır" kuralını görünür kılar.
+- **Veri:** `RuleSet` (sıralı kurallar), normalize; kural başına eşleşme sayısı (M16).
+
+## 7. Ayarlar (M18)
+
+- Görünüm: tema (açık / koyu / sistem, küçük önizlemelerle).
+- Döviz kurları: son güncelleme, "Şimdi güncelle" (arka planda; düğme "Güncelleniyor…" olur,
+  sonuç durum satırında), örnek kurlar.
+- Bildirimler: Telegram açık/kapalı. Token **arayüzde gösterilmez ve girilmez**; yalnızca ortam
+  değişkenleri anlatılır.
+- Dosyalar: veritabanı ve yapılandırma yolları, "Klasörü aç" / "Düzenle".
+- Klavye kısayolları tablosu.
+
+## 8. İlk açılış
+
+Boş veritabanında Özet'in yerine geçer. Özet şeridi `—` değerleriyle silik görünür (ekranın dolunca
+nasıl görüneceğini ima eder). Başlık "Defter boş. İlk ekstreyle başlayalım.", verilerin yalnızca bu
+bilgisayarda olduğu bilgisi, birincil eylem "Ekstre içe aktar", ikincil "Örnek verilerle dene"
+(`demo` verisi, ayrı geçici veritabanına). Sağda üç adımlık yol: içe aktar → sınıflandır → limit koy.
+
+## Koyu tema
+
+Aynı yerleşim, `TOKENLAR.md`'deki koyu değerler. Prototipte Özet ekranının koyu hâli var. Grafikler
+ve kategori renkleri koyu zeminde daha açık tonlarıyla kullanılır.
