@@ -22,6 +22,16 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M10 — Bildirimler, arka plan işleri ve çoklu para birimi
 - [x] M11 — Yayına hazırlık (opsiyonel)
 
+**Masaüstü arayüzü (ikinci kısım)**
+
+- [ ] M12 — Arayüz tasarımı ve prototip
+- [ ] M13 — Masaüstü iskeleti (`cuzdan-gui`)
+- [ ] M14 — Özet ekranı ve grafikler
+- [ ] M15 — İşlemler tablosu
+- [ ] M16 — Kategorisiz kutusu ve kurallar
+- [ ] M17 — İçe aktarma akışı ve arka plan görevleri
+- [ ] M18 — Bütçe, ayarlar ve son cila
+
 ---
 
 ## Öğrenci rehberi: Her aşamadan sonra ne yapacağım?
@@ -55,6 +65,13 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 | M09 | Web API | `async`/`await`, tokio, `Send`/`Sync`, `Arc` | Katmanlı servis, hata → HTTP eşlemesi |
 | M10 | Bildirim, arka plan, çoklu para birimi | channel, `select!`, graceful shutdown | Olay güdümlü tasarım, dayanıklılık |
 | M11 | Yayına hazırlık | benchmark, release profili | CI, sürümleme, ölçüme dayalı optimizasyon |
+| M12 | Arayüz tasarımı ve prototip | (kod yok) | Tasarım dili, token'lar, ekran akışları |
+| M13 | Masaüstü iskeleti | iced'de `Message`/`update`/`view`, `Element<'_, M>`, `Task` | Aynı çekirdeğe ikinci arayüz adaptörü |
+| M14 | Özet ve grafikler | trait uygulama (`canvas::Program`), önbellek | Veri modelini çizimden ayırmak |
+| M15 | İşlemler tablosu | `Ord`/`sort_by`, iterator zinciri, ödünç alınan görünüm | Büyük listede ölçülmüş performans |
+| M16 | Kategorisiz kutusu ve kurallar | komut nesneleri, `VecDeque` | Geri alma (undo), kuru çalıştırma (dry-run) önizleme |
+| M17 | İçe aktarma ve arka plan görevleri | `Subscription`, iptal, `spawn_blocking` | İki aşamalı onay akışı |
+| M18 | Bütçe, ayarlar, son cila | TOML yazma, `cfg` öznitelikleri | Erişilebilirlik, paketleme |
 
 ---
 
@@ -465,6 +482,182 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 **Rust kavramları:** Release profili ve optimizasyon ayarları, `cargo bench`, profil çıkarmanın temelleri, `#[inline]` gibi ince ayarların çoğu zaman neden gereksiz olduğu.
 
 **Tasarım kavramları:** CI/CD, sürümleme, ölçüme dayalı optimizasyon.
+
+---
+
+# İkinci kısım: Masaüstü arayüzü
+
+Çekirdek, depo ve içe aktarma hazır; TUI ve API aynı çekirdeğin iki adaptörü. Bu kısımda üçüncü
+adaptörü, `iced` ile tamamen Rust'ta yazılmış bir masaüstü uygulamasını ekliyoruz. TUI'de (M08)
+öğrendiğin Elm mimarisi burada da geçerli; fark, çizimin piksel düzeyinde ve olayların fareyle de
+gelmesi.
+
+**İki ilke:**
+1. **Önce tasarım, sonra kod.** Görsel dil M12'de bir prototiple onaylanır; Rust aşamaları o
+   prototipi uygular, ekran ekran yeniden tasarlamaz.
+2. **"Defter" fikri.** Muhasebe defteri gibi sakin, yoğun, okunaklı. Rakamlar ön planda; süs
+   (gradyan, emoji ikon, gölgeli kart ızgarası, pasta grafik) yok. Kırmızı yalnızca bütçe aşımı
+   için. Tutarlar eş genişlikli yazı tipiyle sağa hizalı. Her şey klavyeyle de yapılabilir.
+
+---
+
+## M12 — Arayüz tasarımı ve prototip
+
+**Amaç:** Tek satır Rust yazmadan önce uygulamanın nasıl görüneceğine ve davranacağına karar
+vermek. Arayüzde en pahalı hata, yanlış şeyi güzelce kodlamaktır.
+
+**Yapılacaklar**
+- `docs/tasarim/ILKELER.md`: tasarım ilkeleri, kaçınılacaklar listesi, klavye düzeni.
+- `docs/tasarim/TOKENLAR.md`: renk (açık ve koyu tema), yazı tipi ölçeği, boşluk ölçeği, köşe
+  yarıçapı; kategori renk paleti ve kontrast denetimi (WCAG AA).
+- `docs/tasarim/EKRANLAR.md`: ekran envanteri ve akışlar (Özet, İşlemler, Kategorisiz, İçe aktar,
+  Bütçe, Kurallar, Ayarlar); her ekranın boş, yükleniyor ve hata durumları.
+- Tıklanabilir HTML prototipi (sentetik verilerle, artifact olarak yayımlanır).
+- Teknoloji seçimi: iced, Tauri, Slint, egui karşılaştırması.
+
+**Tasarım kavramları:** Tasarım token'ları, bilgi hiyerarşisi, tabular rakamlar, erişilebilir kontrast,
+"durum tasarımı" (boş/hata/yükleniyor ekranları da tasarımdır).
+
+**ADR'ler**
+- `0018`: Masaüstü arayüz teknolojisi
+
+**Kabul kriterleri**
+- Prototip onaylandı; token'lar ve ekran listesi yazılı.
+- Prototipte gerçek veri yok, yalnızca sentetik veri var.
+
+---
+
+## M13 — Masaüstü iskeleti (`cuzdan-gui`)
+
+**Amaç:** Aynı çekirdeğe üçüncü bir arayüz adaptörü eklemek ve iced'in Elm mimarisini TUI ile
+karşılaştırarak öğrenmek.
+
+**Yapılacaklar**
+- `crates/cuzdan-gui`: iced 0.14 (sürüm sabitlenir), pencere, kenar çubuğu, ay seçici, boş ilk açılış.
+- M12 token'larını `theme` modülüne taşı; IBM Plex Sans/Mono fontlarını uygulamaya göm.
+- Veriyi arayüz iş parçacığını bloklamadan yükle (`Task`).
+- `cuzdan gui` alt komutu.
+- CLI ve TUI'de tekrarlanan yardımcıları (ör. `change_text`) ortak yere taşı; GUI üçüncü kopya olmasın.
+
+**Rust kavramları**
+- iced'de `Message` enum'u, `update`, `view`; TUI'deki `Event`/`update` ile kıyas
+- `Element<'_, Message>`: görünüm neden durumu ödünç alır
+- `Task` ile async iş ve sonucun mesaja dönüşmesi
+- `include_bytes!` ile varlık gömme
+
+**Tasarım kavramları:** Port & adapter'ın getirisi (çekirdeğe dokunmadan yeni arayüz), arayüz
+iş parçacığı ile IO'yu ayırmak.
+
+**ADR'ler**
+- `0019`: GUI'de veritabanı erişimi (bağlantı paylaşımı ve iş parçacıkları)
+
+**Kabul kriterleri**
+- `update` pencere açmadan test ediliyor.
+- Boş veritabanıyla açılınca anlamlı bir ilk açılış ekranı görünüyor.
+
+---
+
+## M14 — Özet ekranı ve grafikler
+
+**Amaç:** Aylık durumu tek bakışta okunur kılmak; grafiği kütüphaneye bırakmadan kendimiz çizmek.
+
+**Yapılacaklar**
+- Bu ay ve geçen ay birikimli harcama çizgisi, kategori çubukları, bütçe göstergeleri, en büyük harcamalar.
+- Grafik verisini hazırlayan saf fonksiyonlar (`ChartModel`) ve onları çizen `canvas::Program`
+  uygulamaları ayrı.
+- Renk tek başına anlam taşımaz: bütçe durumu yazıyla da belirtilir.
+
+**Rust kavramları:** Bir dış crate'in trait'ini uygulamak, `canvas::Cache` ile yeniden çizimden kaçınmak,
+tamsayı kuruştan piksel koordinatına güvenli dönüşüm.
+
+**Tasarım kavramları:** Hesaplamayı çizimden ayırmak (M05'teki rapor/sunum ayrımının görsel hâli).
+
+**Kabul kriterleri**
+- `ChartModel` fonksiyonlarının testleri var (boş ay, tek gün, negatif net).
+- Grafikler pencere boyutu değişince doğru ölçekleniyor.
+
+---
+
+## M15 — İşlemler tablosu
+
+**Amaç:** Yoğun, hızlı ve klavyeyle kullanılabilen bir işlem tablosu.
+
+**Yapılacaklar**
+- Sıralanabilir sütunlar, kategori/tutar filtreleri, arama, yandan açılan ayrıntı paneli.
+- Klavye: `j`/`k`, `/`, `Enter`; seçimin filtre değişince korunması.
+- 100.000 işlemle ölç; gerekirse yalnızca görünen satırları üret.
+
+**Rust kavramları:** `sort_by` ve `Ord`, kararlı sıralama, iterator zincirleri, ödünç alınan görünüm
+(`Vec<&Transaction>`) ile kopyasız filtreleme.
+
+**Tasarım kavramları:** Ölçüme dayalı arayüz performansı, durum ile türetilmiş veri ayrımı.
+
+**Kabul kriterleri**
+- 100.000 işlemde filtre ve sıralama akıcı (ölçüm notta).
+- Filtre/sıralama mantığı arayüz olmadan test ediliyor.
+
+---
+
+## M16 — Kategorisiz kutusu ve kurallar
+
+**Amaç:** Kategorisiz işlemleri hızla sınıflandırmak ve kural yazmayı güvenli kılmak.
+
+**Yapılacaklar**
+- Kategorisiz kutusu: tek tek ilerleyen akış, `1`–`9` ile hızlı kategori.
+- Kural oluşturma: kaydetmeden önce canlı önizleme ("bu kural 14 işlemle daha eşleşecek").
+- Geri alma (undo) ve Kurallar ekranı (liste, bir açıklamayı kurallara karşı deneme).
+
+**Rust kavramları:** Komut nesneleri (enum ile), `VecDeque` ile sınırlı geçmiş, saf önizleme fonksiyonu.
+
+**Tasarım kavramları:** Kuru çalıştırma (dry-run), geri alınabilir işlemler, yan etkiyi sona bırakmak.
+
+**ADR'ler**
+- `0020`: Geri alma modeli
+
+**Kabul kriterleri**
+- Önizleme sayısı ile kayıt sonrası gerçek sayı aynı (test).
+- Geri alma depoyu ve `kurallar.toml`'u eski hâline döndürüyor.
+
+---
+
+## M17 — İçe aktarma akışı ve arka plan görevleri
+
+**Amaç:** Ekstre içe aktarmayı pencereden, önizlemeli ve güvenli yapmak.
+
+**Yapılacaklar**
+- Sürükle-bırak ve dosya seçici.
+- İki aşama: ayrıştır → önizle (hatalı satırlar dahil) → onayla ve kaydet.
+- TCMB kur güncellemesini arka planda çalıştır; ilerleme ve sonuç bildirimi (toast).
+
+**Rust kavramları:** `Subscription` (pencere olayları, zamanlayıcılar), iptal edilebilir görevler,
+`spawn_blocking`.
+
+**Tasarım kavramları:** İki aşamalı onay, uzun işlerde arayüzün donmaması.
+
+**Kabul kriterleri**
+- Önizlemede iptal edilirse veritabanı değişmiyor.
+- Ağ yokken kur güncellemesi anlaşılır bir hata gösteriyor; arayüz donmuyor.
+
+---
+
+## M18 — Bütçe, ayarlar ve son cila
+
+**Amaç:** Uygulamayı günlük kullanıma hazır hâle getirmek.
+
+**Yapılacaklar**
+- Bütçe limitlerini düzenleme (`butce.toml`'a yazma, yorumları koruyarak).
+- Ayarlar: açık/koyu/sistem teması, dosya yolları.
+- Kısayol yardımı, komut paleti (`Ctrl+K`), erişilebilirlik denetimi (kontrast, odak göstergesi).
+- Windows paketleme: uygulama ikonu, konsol penceresi açılmaması.
+
+**Rust kavramları:** `toml_edit` ile biçimi koruyarak yazma, `#[cfg(...)]` ve
+`windows_subsystem` özniteliği.
+
+**Tasarım kavramları:** Erişilebilirlik, kullanıcı dosyasına saygı (yorumları silmemek).
+
+**Kabul kriterleri**
+- Bütçe düzenlemesi `butce.toml`'daki yorumları koruyor (test).
+- Release derlemesi çift tıklamayla konsolsuz açılıyor.
 
 ---
 
