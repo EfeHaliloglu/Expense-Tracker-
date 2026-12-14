@@ -25,7 +25,9 @@ use cuzdan_core::currency::{Currency, convert_statement};
 use cuzdan_core::demo::sample_transactions;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::{build_report, latest_month, with_category};
-use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository, import_transactions};
+use cuzdan_core::repository::{
+    InMemoryRepository, RateStore, SaveSummary, TransactionRepository, import_transactions,
+};
 use cuzdan_core::rules::RuleSet;
 use cuzdan_core::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan_core::transaction::Transaction;
@@ -93,6 +95,12 @@ enum Command {
         /// Yeni kuralların ekleneceği kural dosyası.
         #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
         rules: PathBuf,
+        /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
+        #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
+        budget: PathBuf,
+    },
+    /// Masaüstü arayüzünü açar. Veritabanı yoksa ilk açılış ekranı gösterilir.
+    Gui {
         /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
         #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
@@ -200,6 +208,7 @@ fn main() -> Result<()> {
         } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
         Command::Bicimler { config } => run_formats(&config)?,
         Command::Tui { rules, budget } => run_tui(&cli.db, &rules, &budget)?,
+        Command::Gui { budget } => run_gui(&cli.db, &budget)?,
         Command::Api {
             address,
             config,
@@ -450,6 +459,33 @@ fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> 
         budget: load_budget_or_default(budget_path)?,
     };
     cuzdan_tui::run(&mut repo, &config)?;
+    Ok(())
+}
+
+// [OGREN] Aynı generic fonksiyon (`cuzdan_gui::run<R>`) iki farklı tiple çağrılıyor. Derleyici
+// her biri için ayrı bir kopya üretir (monomorphization, statik dağıtım; bkz. docs/ogrenme/M04): biri
+// `SqliteRepository`, biri `InMemoryRepository` için. Çalışma zamanında "hangi depo?" kontrolü
+// yoktur; seçim burada, `if` dalında bir kez yapılır.
+// [TASARIM] Okuma komutları veritabanı dosyasını OLUŞTURMAZ (M05 kuralı): `rapor` gibi
+// komutlar dosya yoksa hata verir. Arayüzde hata yerine boş bir bellek deposu açıyoruz ki
+// kullanıcı "Defter boş" ilk açılış ekranını görsün. Dosya ilk `ice-aktar` ile oluşur.
+fn run_gui(db_path: &Path, budget_path: &Path) -> Result<()> {
+    let config = cuzdan_gui::GuiConfig {
+        budget: load_budget_or_default(budget_path)?,
+        // Yalnızca dosya adı (`cuzdan.db`); yolun dosya adı yoksa (ör. `..`) tam yol.
+        database_label: db_path.file_name().map_or_else(
+            || db_path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
+    };
+    if db_path.exists() {
+        let repo = SqliteRepository::open(db_path)
+            .with_context(|| format!("veritabanı açılamadı: {}", db_path.display()))?;
+        cuzdan_gui::run(repo, config)?;
+    } else {
+        tracing::info!(path = %db_path.display(), "veritabanı yok, boş depoyla açılıyor");
+        cuzdan_gui::run(InMemoryRepository::new(), config)?;
+    }
     Ok(())
 }
 
@@ -733,6 +769,15 @@ mod tests {
                 assert_eq!(budget, paths::config_file("butce.toml"));
             }
             _ => panic!("tui ayrıştırılamadı"),
+        }
+    }
+
+    #[test]
+    fn gui_subcommand_has_budget_default() {
+        let cli = Cli::try_parse_from(["cuzdan", "gui"]).unwrap();
+        match cli.command {
+            Command::Gui { budget } => assert_eq!(budget, paths::config_file("butce.toml")),
+            _ => panic!("gui ayrıştırılamadı"),
         }
     }
 

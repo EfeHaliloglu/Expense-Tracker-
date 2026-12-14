@@ -15,6 +15,7 @@ cuzdan-core.workspace = true
 cuzdan-import.workspace = true
 cuzdan-store.workspace = true
 cuzdan-tui.workspace = true
+cuzdan-gui.workspace = true
 cuzdan-api.workspace = true
 cuzdan-worker.workspace = true
 chrono.workspace = true
