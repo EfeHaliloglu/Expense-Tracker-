@@ -1,0 +1,27 @@
+[package]
+name = "cuzdan-gui"
+description = "Cüzdan masaüstü arayüzü: iced ile Elm mimarisi (durum, mesaj, güncelleme, görünüm)."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# [TASARIM] TUI gibi bu crate de SQLite'ı ya da CSV'yi bilmez: depoya yalnızca
+# `TransactionRepository` trait'i (port) üzerinden erişir, gerçek depoyu `cuzdan-cli` verir.
+# Teknoloji seçimi: docs/kararlar/0018-masaustu-arayuz-teknolojisi.md
+[dependencies]
+# [TASARIM] Çalışma alanı chrono'yu `default-features = false` ile, saat (`clock`) olmadan alır:
+# çekirdek "bugün"ü hiç bilmez, tarihleri hep dışarıdan alır. Arayüz ise "ay sürüyor" yazısı
+# için bugünün tarihine ihtiyaç duyar; `clock` özelliğini YALNIZCA bu crate açar. Özellikler
+# (features) toplanır: diğer crate'lerin davranışı değişmez.
+chrono = { workspace = true, features = ["clock"] }
+cuzdan-core.workspace = true
+iced = { version = "0.14", features = ["svg", "tokio"] }
+thiserror.workspace = true
+tokio = { version = "1.54.1", features = ["rt"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "macros"] }
+
+[lints]
+workspace = true

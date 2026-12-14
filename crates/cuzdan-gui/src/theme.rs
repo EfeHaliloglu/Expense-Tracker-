@@ -1,0 +1,310 @@
+//! Tasarım token'ları ve widget stilleri: `docs/tasarim/TOKENLAR.md` belgesinin Rust karşılığı.
+//!
+//! Görünüm kodu hiçbir yerde ham renk ya da boyut yazmaz, buradaki adları kullanır. Böylece
+//! tasarım belgesi ile kod arasında tek bir eşleme noktası kalır ve koyu tema (M18) yalnızca
+//! başka bir `Palette` değeri seçmek demektir.
+
+use iced::font::{Family, Weight};
+use iced::widget::{button, container};
+use iced::{Background, Border, Color, Font, Theme};
+
+// [OGREN] `const fn`: derleme zamanında çalıştırılabilen fonksiyon. Aşağıdaki `LIGHT` ve `DARK`
+// sabitleri bu fonksiyonla kurulur; yani renkler programın içine hazır değer olarak gömülür,
+// çalışma zamanında hiçbir hesap yapılmaz. `const fn` içinde yalnızca derleyicinin önceden
+// hesaplayabildiği işlemler (aritmetik, `as` dönüşümü, başka `const fn` çağrısı) olabilir.
+// [KIYAS] C#'taki `const` yalnızca ilkel tipler için çalışır (`const Color` yazamazsın, `static
+// readonly` gerekir). Rust'ta `const fn` sayesinde kendi tipin de derleme zamanı sabiti olabilir.
+/// `0xRRGGBB` biçimindeki onaltılık değeri renge çevirir (belgedeki `#24507A` yazımıyla birebir).
+const fn rgb(hex: u32) -> Color {
+    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+/// Bir temanın renkleri. Alan adları `TOKENLAR.md`'deki Türkçe token adlarının İngilizcesidir
+/// (`zemin` → `background`, `murekkep` → `ink`, `vurgu` → `accent` ...).
+// [OGREN] `Copy` türetmek: `Palette` yalnızca renklerden (dört `f32`) oluşur, bit bit
+// kopyalamak ucuzdur. Böylece stil closure'larına `move` ile değer olarak verilebilir ve
+// ödünç alma (borrowing) ömürleriyle uğraşmayız (bkz. `primary_button`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    /// `zemin`: pencere zemini ("kâğıt").
+    pub background: Color,
+    /// `yuzey`: giriş kutuları, arama.
+    pub surface: Color,
+    /// `kenar`: kenar çubuğu zemini.
+    pub sidebar: Color,
+    /// `secili`: seçili satır, etkin menü öğesi, üzerine gelme.
+    pub selected: Color,
+    /// `cizgi`: bölüm çizgisi, kenarlık.
+    pub rule: Color,
+    /// `ince`: tablo satır çizgisi, gösterge rayı.
+    pub hairline: Color,
+    /// `murekkep`: ana metin.
+    pub ink: Color,
+    /// `ikincil`: etiket, açıklama.
+    pub secondary: Color,
+    /// `ucuncul`: kuruş, kısayol ipucu, eksen yazısı.
+    pub tertiary: Color,
+    /// `pasif`: YALNIZCA devre dışı öğeler (kontrastı metin eşiğinin altında).
+    pub disabled: Color,
+    /// `vurgu`: birincil düğme, bağlantı, odak.
+    pub accent: Color,
+    /// `vurgu_ustu`: vurgu zeminindeki yazı.
+    pub on_accent: Color,
+    /// `gelir`: gelir ve artı net.
+    pub income: Color,
+    /// `uyari`: %80 eşiği yazısı.
+    pub warning: Color,
+    /// `uyari_zemin`: %80 eşiği rozet zemini.
+    pub warning_background: Color,
+    /// `asim`: %100 eşiği yazısı.
+    pub danger: Color,
+    /// `asim_zemin`: %100 eşiği rozet zemini.
+    pub danger_background: Color,
+}
+
+/// Açık tema ("kâğıt ve mürekkep").
+pub const LIGHT: Palette = Palette {
+    background: rgb(0xF6F4EF),
+    surface: rgb(0xFBFAF7),
+    sidebar: rgb(0xEFECE5),
+    selected: rgb(0xE4E0D6),
+    rule: rgb(0xDDD8CE),
+    hairline: rgb(0xE8E4DC),
+    ink: rgb(0x1D1C1A),
+    secondary: rgb(0x5E5A52),
+    tertiary: rgb(0x6E6960),
+    disabled: rgb(0xA8A39A),
+    accent: rgb(0x24507A),
+    on_accent: rgb(0xFFFFFF),
+    income: rgb(0x2E6B4F),
+    warning: rgb(0x7A4F00),
+    warning_background: rgb(0xF7EBD2),
+    danger: rgb(0x9E2A1F),
+    danger_background: rgb(0xF6E1DC),
+};
+
+/// Koyu tema. M18'de Ayarlar ekranından seçilecek; değerler şimdiden belgeyle eşleşsin diye burada.
+pub const DARK: Palette = Palette {
+    background: rgb(0x171614),
+    surface: rgb(0x1F1E1B),
+    sidebar: rgb(0x121110),
+    selected: rgb(0x2B2926),
+    rule: rgb(0x36332F),
+    hairline: rgb(0x2A2825),
+    ink: rgb(0xEDE9E2),
+    secondary: rgb(0xB3AEA4),
+    tertiary: rgb(0x9C978D),
+    disabled: rgb(0x6F6A62),
+    accent: rgb(0x8DB4DD),
+    on_accent: rgb(0x10202F),
+    income: rgb(0x86C4A4),
+    warning: rgb(0xE8BC6A),
+    warning_background: rgb(0x3A2E17),
+    danger: rgb(0xF29A8E),
+    danger_background: rgb(0x3D1F1B),
+};
+
+// --- Yazı tipleri -------------------------------------------------------------------------
+
+// [OGREN] `include_bytes!` dosyayı DERLEME ZAMANINDA okuyup programın içine `&'static [u8]`
+// olarak gömer. Yol, bu kaynak dosyanın bulunduğu klasöre göredir. Sonuç: çalıştırılabilir dosya
+// yazı tiplerini kendi içinde taşır, kullanıcının bilgisayarında kurulu olmaları gerekmez.
+// `'static` ömrü "program çalıştığı sürece geçerli" demektir; gömülü veri hiç silinmez.
+// [DIKKAT] Gömülü her dosya ikili boyutunu büyütür (beş dosya ≈ 1 MB). Ağırlık eklemeden önce
+// gerçekten kullanıldığından emin ol.
+/// Uygulamaya gömülen yazı tipi dosyaları (lisans: `assets/fonts/OFL.txt`).
+pub const FONT_FILES: [&[u8]; 5] = [
+    include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf"),
+];
+
+// [OGREN] `..SANS` yapı güncelleme sözdizimi (struct update syntax): "kalan alanları SANS'tan al".
+// JavaScript'teki `{ ...sans, weight: 'medium' }` yayma (spread) yazımına benzer.
+/// Arayüz yazı tipi, normal kalınlık (`govde`).
+pub const SANS: Font = Font {
+    family: Family::Name("IBM Plex Sans"),
+    ..Font::DEFAULT
+};
+/// Arayüz yazı tipi, orta kalınlık (etiketler, menüde etkin öğe değil).
+pub const SANS_MEDIUM: Font = Font {
+    weight: Weight::Medium,
+    ..SANS
+};
+/// Arayüz yazı tipi, yarı kalın (başlıklar).
+pub const SANS_SEMIBOLD: Font = Font {
+    weight: Weight::Semibold,
+    ..SANS
+};
+/// Eş genişlikli yazı tipi: tutarlar ve banka açıklamaları.
+pub const MONO: Font = Font {
+    family: Family::Name("IBM Plex Mono"),
+    ..Font::DEFAULT
+};
+/// Eş genişlikli, orta kalınlık: özet şeridindeki büyük tutarlar.
+pub const MONO_MEDIUM: Font = Font {
+    weight: Weight::Medium,
+    ..MONO
+};
+
+/// Yazı boyutları (piksel). Adlar `TOKENLAR.md` "Yazı" tablosundan.
+pub mod size {
+    /// `baslik_xl`: ilk açılış başlığı.
+    pub const TITLE_XL: f32 = 28.0;
+    /// `rakam_l`: özet şeridindeki tutarlar.
+    pub const FIGURE_L: f32 = 26.0;
+    /// `ekran`: üst çubuktaki ekran adı.
+    pub const SCREEN: f32 = 18.0;
+    /// `vurgulu`: önemli tek satır.
+    pub const EMPHASIS: f32 = 15.0;
+    /// `govde` ve `tutar`: varsayılan metin.
+    pub const BODY: f32 = 13.0;
+    /// `ikincil`: açıklamalar.
+    pub const SMALL: f32 = 12.0;
+    /// `etiket`: menü grup adı, kısayol ipucu.
+    pub const LABEL: f32 = 11.0;
+}
+
+/// Boşluk ölçeği (`4 8 12 16 24 32 48`) ve sabit ölçüler.
+pub mod space {
+    /// 4 px.
+    pub const XS: f32 = 4.0;
+    /// 8 px.
+    pub const S: f32 = 8.0;
+    /// 12 px.
+    pub const M: f32 = 12.0;
+    /// 16 px.
+    pub const L: f32 = 16.0;
+    /// 24 px.
+    pub const XL: f32 = 24.0;
+    /// 32 px.
+    pub const XXL: f32 = 32.0;
+    /// Ekranın yatay kenar boşluğu (üst çubukla hizalı).
+    pub const PAGE: f32 = 28.0;
+    /// Kenar çubuğu genişliği.
+    pub const SIDEBAR_WIDTH: f32 = 216.0;
+    /// Üst çubuk yüksekliği.
+    pub const HEADER_HEIGHT: f32 = 56.0;
+    /// Düğme ve menü öğesi yüksekliği.
+    pub const CONTROL_HEIGHT: f32 = 32.0;
+}
+
+/// Köşe yarıçapları: çubuk 2, rozet 4, düğme 6, büyük alan 8.
+pub mod radius {
+    /// Rozet.
+    pub const BADGE: f32 = 4.0;
+    /// Düğme ve giriş.
+    pub const CONTROL: f32 = 6.0;
+}
+
+// --- Stil fonksiyonları ---------------------------------------------------------------------
+
+// [OGREN] iced'de bir widget'ın görünümü bir FONKSİYONLA verilir: `button(...).style(f)` ve `f`,
+// `Fn(&Theme, Status) -> Style` imzalı olmalıdır. `Status` (Active, Hovered, Pressed, Disabled)
+// widget'ın o anki hâlidir; aynı fonksiyon her hâl için doğru stili döndürür.
+//
+// Aşağıdaki fonksiyonlar stil fonksiyonu ÜRETEN fonksiyonlardır: `impl Fn(...)` döndürürler.
+// Dönen closure `palette`'i `move` ile içine alır (kopyalar; `Palette` `Copy`). Böylece closure
+// hiçbir şeyi ödünç almaz, ömrü `'static` olur ve widget ağacında istediği kadar yaşayabilir.
+// [KIYAS] JavaScript'te `const primaryButton = (palette) => (theme, status) => ({...})` yazmaya
+// benzer: dıştaki fonksiyon yapılandırmayı alır, içteki her çizimde çağrılır. C#'ta bir
+// `Func<Theme, Status, Style>` döndüren metot. Rust farkı: closure'un neyi yakaladığı (ödünç mü,
+// sahiplik mi) tipin parçasıdır; `move` yazmasaydık `palette`'i ödünç alır ve fonksiyon bittiğinde
+// yok olacak bir yerel değişkene referans tutmaya çalıştığı için derleme hatası alırdık.
+
+/// Birincil düğme: vurgu zemini, vurgu üstü yazı (ekranda en fazla bir tane).
+pub fn primary_button(palette: Palette) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let background = match status {
+            button::Status::Disabled => palette.disabled,
+            button::Status::Hovered | button::Status::Pressed => palette.ink,
+            button::Status::Active => palette.accent,
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: palette.on_accent,
+            border: Border::default().rounded(radius::CONTROL),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// İkincil düğme: şeffaf zemin, ince kenarlık.
+pub fn secondary_button(palette: Palette) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let (background, text_color, border_color) = match status {
+            button::Status::Disabled => (None, palette.disabled, palette.hairline),
+            button::Status::Hovered | button::Status::Pressed => {
+                (Some(palette.selected), palette.ink, palette.rule)
+            }
+            button::Status::Active => (None, palette.ink, palette.rule),
+        };
+        button::Style {
+            background: background.map(Background::Color),
+            text_color,
+            border: Border::default()
+                .rounded(radius::CONTROL)
+                .width(1)
+                .color(border_color),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// Kenar çubuğundaki menü öğesi. `active` seçili ekranı gösterir.
+pub fn nav_button(
+    palette: Palette,
+    active: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let background = (active || hovered).then_some(Background::Color(palette.selected));
+        button::Style {
+            background,
+            text_color: palette.ink,
+            border: Border::default().rounded(radius::CONTROL),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// Düz renkli bir alan (pencere zemini, kenar çubuğu, çizgi).
+pub fn fill(color: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| container::Style {
+        background: Some(Background::Color(color)),
+        ..container::Style::default()
+    }
+}
+
+/// Renkli rozet: yazı rengi ve zemin (ör. kategorisiz sayısı, bütçe durumu).
+pub fn badge(text: Color, background: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| container::Style {
+        text_color: Some(text),
+        background: Some(Background::Color(background)),
+        border: Border::default().rounded(radius::BADGE),
+        ..container::Style::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_colors_match_the_design_document() {
+        // TOKENLAR.md: vurgu #24507A.
+        assert_eq!(LIGHT.accent, Color::from_rgb8(0x24, 0x50, 0x7A));
+        assert_eq!(DARK.background, Color::from_rgb8(0x17, 0x16, 0x14));
+    }
+
+    #[test]
+    fn every_font_file_is_a_truetype_font() {
+        // TrueType dosyaları 0x00010000 ile başlar. Yanlış dosya (ör. indirme hatasında bir HTML
+        // sayfası) gömülürse iced sessizce varsayılan yazı tipine düşerdi; bu test onu yakalar.
+        for bytes in FONT_FILES {
+            assert_eq!(&bytes[..4], &[0x00, 0x01, 0x00, 0x00]);
+        }
+    }
+}
