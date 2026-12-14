@@ -4,7 +4,7 @@
 //! gerçek terminal yerine bellekteki `TestBackend`'e çizip çıktıyı metin olarak sınayabiliriz.
 
 use cuzdan_core::budget::BudgetLevel;
-use cuzdan_core::percent::Percent;
+use cuzdan_core::percent::change_text;
 use cuzdan_core::report::MonthlyReport;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
@@ -49,12 +49,6 @@ fn render_tabs(frame: &mut Frame, area: Rect, state: &AppState) {
         .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
         .block(Block::bordered().title(format!(" Cüzdan · {} ", state.month)));
     frame.render_widget(tabs, area);
-}
-
-/// Önceki aya göre değişimi yazıya çevirir (`+12,3%`; önceki ay yoksa `yeni`).
-/// [TASARIM] `cuzdan-cli::render` içinde de aynısı var; ortak bir yere taşımak Fikir Havuzu'nda.
-fn change_text(change: Option<Percent>) -> String {
-    change.map_or_else(|| "yeni".to_string(), |percent| format!("{percent:+}"))
 }
 
 fn right(text: impl Into<String>) -> Cell<'static> {

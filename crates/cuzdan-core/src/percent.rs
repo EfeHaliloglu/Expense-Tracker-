@@ -98,6 +98,24 @@ impl fmt::Display for Percent {
     }
 }
 
+/// Önceki döneme göre değişimi yazıya çevirir: `+12,3%`, `-5,0%`; önceki dönem yoksa `yeni`.
+///
+/// Rapordaki `expense_change` gibi `Option<Percent>` alanları için. CLI ve TUI bu fonksiyonu
+/// ortak kullanır (M13'e kadar ikisinde ayrı kopyası vardı).
+///
+/// # Örnek
+/// ```
+/// use cuzdan_core::percent::{change_text, Percent};
+///
+/// assert_eq!(change_text(Some(Percent::from_tenths(123))), "+12,3%");
+/// assert_eq!(change_text(None), "yeni");
+/// ```
+pub fn change_text(change: Option<Percent>) -> String {
+    // [OGREN] `map_or_else(varsayılan, dönüşüm)`: `None` ise ilk closure, `Some(x)` ise ikincisi
+    // çalışır. `match` ile aynı işi görür; tek satırlık dönüşümlerde daha kısadır.
+    change.map_or_else(|| "yeni".to_string(), |percent| format!("{percent:+}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +185,13 @@ mod tests {
     fn huge_amounts_do_not_overflow() {
         let change = Percent::change(kurus(i64::MAX / 2), kurus(i64::MAX)).unwrap();
         assert_eq!(change.tenths(), 1000); // +%100,0
+    }
+
+    #[test]
+    fn change_text_formats_sign_and_missing_previous() {
+        assert_eq!(change_text(Some(Percent::from_tenths(123))), "+12,3%");
+        assert_eq!(change_text(Some(Percent::from_tenths(-50))), "-5,0%");
+        assert_eq!(change_text(None), "yeni");
     }
 
     #[test]

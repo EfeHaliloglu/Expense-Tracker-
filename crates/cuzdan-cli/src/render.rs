@@ -10,7 +10,7 @@ use comfy_table::{Cell, CellAlignment, Color, Table, presets};
 use cuzdan_core::budget::{BudgetLevel, BudgetStatus};
 use cuzdan_core::currency::{Currency, RateTable};
 use cuzdan_core::month::YearMonth;
-use cuzdan_core::percent::Percent;
+use cuzdan_core::percent::change_text;
 use cuzdan_core::report::MonthlyReport;
 use cuzdan_core::transaction::Transaction;
 use cuzdan_import::registry::FormatInfo;
@@ -27,14 +27,6 @@ fn new_table(header: &[&str]) -> Table {
 
 fn right(text: impl ToString) -> Cell {
     Cell::new(text.to_string()).set_alignment(CellAlignment::Right)
-}
-
-/// Önceki aya göre değişimi yazıya çevirir: `+12,3%`, `-5,0%` ya da önceki ay yoksa `yeni`.
-pub fn change_text(change: Option<Percent>) -> String {
-    match change {
-        Some(percent) => format!("{percent:+}"),
-        None => "yeni".to_string(),
-    }
 }
 
 /// Aylık raporu (özet, kategori tablosu, en büyük harcamalar) metin olarak üretir.
@@ -234,13 +226,6 @@ mod tests {
             Money::from_kurus(kurus),
             category.map(|c| Category::new(c).expect("geçerli kategori")),
         )
-    }
-
-    #[test]
-    fn change_text_formats_sign_and_missing_previous() {
-        assert_eq!(change_text(Some(Percent::from_tenths(123))), "+12,3%");
-        assert_eq!(change_text(Some(Percent::from_tenths(-50))), "-5,0%");
-        assert_eq!(change_text(None), "yeni");
     }
 
     #[test]

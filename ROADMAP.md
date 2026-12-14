@@ -684,7 +684,6 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - Çok sayfalı Excel: tüm sayfaları birleştirme ya da sayfa başına biçim
 - `rules` ve `budget` içindeki TOML ayrıştırmasını `cuzdan-import`/ayrı bir `cuzdan-config` crate'ine taşıyıp çekirdeği `toml`'dan da arındırmak (ADR 0012 sınır)
 - `cargo deny` / `cargo machete` ile kullanılmayan bağımlılık ve lisans denetimi (M11 ile birlikte)
-- `change_text` (yüzde değişim yazısı) `cuzdan-cli` ve `cuzdan-tui`'de tekrarlı: `Percent` üzerine ortak bir yere taşı (ADR 0013 sınır 2)
 - TUI: arama sonucunda eşleşen kısmı vurgulama; kategori otomatik tamamlama; geri alma (undo); mouse desteği
 - TUI için ConPTY/pty tabanlı gerçek-terminal duman testi (ADR 0013 sınır 1)
 - API: `multipart/form-data` ile tarayıcıdan dosya yükleme; `/ice-aktar`'ı "içe aktarma işi" kaynağı olarak modellemek (`POST /ice-aktarmalar`, `GET /ice-aktarmalar/{id}`)
