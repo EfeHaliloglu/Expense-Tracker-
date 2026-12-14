@@ -29,6 +29,26 @@ grafik işaretleri ve kenarlar için **3:1**.
 | `uyari_dolgu` | `#B07A12` | `#D9A441` | grafik | Gösterge çubuğu, %80–100 |
 | `asim` / `asim_zemin` | `#9E2A1F` / `#F6E1DC` | `#F29A8E` / `#3D1F1B` | 6,0 · 6,9 | %100 eşiği ("aşıldı"), hatalı satır |
 
+### Koddaki adlar
+
+Token adları Türkçe; koddaki karşılıkları İngilizce (CLAUDE.md, dil kuralı). Renkler
+`crates/cuzdan-gui/src/theme.rs` içindeki `Palette` yapısının alanlarıdır (`LIGHT`, `DARK`).
+
+| Token | `Palette` alanı | Token | `Palette` alanı |
+|---|---|---|---|
+| `zemin` | `background` | `pasif` | `disabled` |
+| `yuzey` | `surface` | `vurgu` | `accent` |
+| `kenar` | `sidebar` | `vurgu_ustu` | `on_accent` |
+| `secili` | `selected` | `gelir` | `income` |
+| `cizgi` | `rule` | `uyari` / `uyari_zemin` | `warning` / `warning_background` |
+| `ince` | `hairline` | `asim` / `asim_zemin` | `danger` / `danger_background` |
+| `murekkep` | `ink` | `ikincil` | `secondary` |
+| `ucuncul` | `tertiary` | `uyari_dolgu` | (M14, göstergelerle) |
+
+Yazı boyutları `theme::size` (`baslik_xl` → `TITLE_XL`, `rakam_l` → `FIGURE_L`, `ekran` →
+`SCREEN`, `vurgulu` → `EMPHASIS`, `govde` → `BODY`, `ikincil` → `SMALL`, `etiket` → `LABEL`),
+boşluklar `theme::space`, köşeler `theme::radius` modülünde. Kategori paleti M14'te eklenecek.
+
 ### Kategori paleti
 
 Sekiz renk, zemine karşı en az 3:1. Yan yana gelen renkler açıklıkta da ayrışır, yalnızca tonda

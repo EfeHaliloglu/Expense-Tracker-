@@ -145,3 +145,14 @@
 | boş durum | empty state | Gösterilecek veri yokken ekranın ne söylediği ve ne yapmayı önerdiği | M12 |
 | kuru çalıştırma | dry run | Bir işlemin sonucunu, hiçbir şeyi değiştirmeden önceden hesaplayıp göstermek | M12 |
 | bildirim balonu | toast | Ekranın köşesinde kısa süre görünen, işi bölmeyen bilgi mesajı | M12 |
+| görev | task (`iced::Task`) | iced'de arka planda çalışan, bitince bir `Message` üreten iş; `update` onu döndürür, çerçeve yürütür | M13 |
+| abonelik | subscription (`iced::Subscription`) | Dış olay kaynağını (klavye, zamanlayıcı) mesaj akışına bağlayan, çerçevenin yönettiği dinleyici | M13 |
+| yan etki isteği | effect | Saf `update`'in "bunu yap" diye döndürdüğü değer; yürütmeyi kabuk yapar (`Effect::Load`) | M13 |
+| widget | widget | Arayüzün yapı taşı (düğme, metin, satır); iced'de hepsi `Element`'e dönüşür | M13 |
+| varlık gömme | embedding assets (`include_bytes!`) | Dosyanın baytlarını derleme zamanında ikili dosyanın içine koymak | M13 |
+| sabit fonksiyon | const fn | Derleme zamanında da çalıştırılabilen fonksiyon; sonucu `const` değerlerde kullanılabilir | M13 |
+| tembel statik | lazy static (`LazyLock`) | İlk erişimde bir kez hesaplanıp sonra hep aynı değeri veren `static` | M13 |
+| fonksiyon işaretçisi | function pointer (`fn(A) -> B`) | Hiçbir şey yakalamayan, boyutu sabit fonksiyon değeri | M13 |
+| sıfır boyutlu tip | zero-sized type (ZST) | Bellekte yer kaplamayan tip; yakalama yapmayan closure ve fonksiyon öğeleri böyledir | M13 |
+| kilit zehirlenmesi | lock poisoning | Kilidi tutan iş parçacığı panik ederse `Mutex`'in sonraki `lock`'larda `Err` döndürmesi | M13 |
+| monomorfizasyon sonrası hata | post-monomorphization error | Generic kod yalnızca somut bir tiple derlenince ortaya çıkan derleme hatası (ör. `const` blok denetimi) | M13 |

@@ -333,3 +333,36 @@ flowchart LR
 Tasarımın çekirdekten isteyeceği yeni saf fonksiyonlar (grafik modeli, kural önizlemesi, kuralın
 nedeni, ay sonu tahmini, içe aktarma önizlemesi) `docs/tasarim/EKRANLAR.md` içindeki "Veri"
 satırlarında, ilgili aşamalarıyla listeli.
+
+## M13: masaüstü iskeleti (`cuzdan-gui`)
+
+Üçüncü arayüz adaptörü eklendi; çekirdek değişmedi (yalnızca `group_thousands` dışa açıldı).
+`cuzdan-gui`, `cuzdan-store`'u bilmez: depoyu `cuzdan-cli` verir. Veritabanı dosyası yoksa
+`InMemoryRepository` verilir ve ilk açılış ekranı görünür. Gerekçe: ADR 0019.
+
+```mermaid
+flowchart LR
+    CLI["cuzdan-cli<br/>run_gui"] -->|"R = SqliteRepository<br/>ya da InMemoryRepository"| RUN["cuzdan_gui::run&lt;R&gt;"]
+    subgraph GUI["cuzdan-gui"]
+        RUN --> APP["app: App&lt;R&gt;<br/>Arc&lt;Mutex&lt;R&gt;&gt;"]
+        APP -->|"Message"| STATE["state: State::update<br/>(saf)"]
+        STATE -->|"Effect"| APP
+        APP -->|"Task::perform +<br/>spawn_blocking"| DATA["data: load<br/>(saf)"]
+        DATA -->|"Message::Loaded"| STATE
+        STATE --> VIEW["view: &State → Element"]
+        VIEW --> THEME["theme, format"]
+    end
+    DATA --> CORE{{"cuzdan-core:<br/>TransactionRepository,<br/>MonthlyReport, Budget"}}
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `theme` | renk paleti, yazı tipleri, boyutlar, stil fonksiyonları | evet (`Color`, `Font`, stiller) |
+| `format` | tutar, yüzde, ay adı yazımı | hayır |
+| `data` | depodan bir ayın anlık görüntüsü (`Snapshot`) | hayır |
+| `state` | ekranlar, mesajlar, saf `update`, `Effect` | hayır |
+| `app` | iced uygulaması, `Effect` → `Task`, klavye aboneliği | evet |
+| `view` | widget ağacı | evet |
+
+- Arayüz iş parçacığı hiçbir zaman veritabanını beklemez; yükleme sürerken eski ay ekranda kalır.
+- `cargo tree -p cuzdan-gui` içinde `rusqlite` yoktur.

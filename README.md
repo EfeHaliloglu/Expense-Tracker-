@@ -20,6 +20,7 @@ cargo run -- kur guncelle   # TCMB günlük kurları (yabancı para ekstresi iç
 cargo run -- kur goster
 cargo run -- servis          # arka plan: kur yenileme + bütçe uyarısı + bildirim (Ctrl+C ile durur)
 cargo run -- tui        # etkileşimli arayüz (gerçek bir terminal gerekir)
+cargo run -- gui        # masaüstü arayüzü (veritabanı yoksa ilk açılış ekranı)
 CUZDAN_API_KEY=gizli cargo run -- api   # HTTP API, http://127.0.0.1:3000
 cargo test
 ```
@@ -32,7 +33,7 @@ Hata ayıklamak için `RUST_LOG=debug cargo run -- ice-aktar ...` (günlük stde
 
 ## Yapı
 
-Cargo workspace, yedi crate (`crates/`): `cuzdan-core` (alan modeli, kurallar, rapor; IO yok), `cuzdan-import` (CSV/Excel okuyucuları), `cuzdan-store` (SQLite), `cuzdan-tui` (etkileşimli terminal arayüzü), `cuzdan-api` (axum + tokio JSON API), `cuzdan-worker` (kur servisi, bildirimler, zamanlanmış işler) ve `cuzdan-cli` (komutlar ve terminal çıktısı). Ayrıntı: `docs/MIMARI.md`. `config/` ve `tests/fixtures/` depo kökünde durur.
+Cargo workspace, sekiz crate (`crates/`): `cuzdan-core` (alan modeli, kurallar, rapor; IO yok), `cuzdan-import` (CSV/Excel okuyucuları), `cuzdan-store` (SQLite), `cuzdan-tui` (etkileşimli terminal arayüzü), `cuzdan-gui` (iced masaüstü arayüzü), `cuzdan-api` (axum + tokio JSON API), `cuzdan-worker` (kur servisi, bildirimler, zamanlanmış işler) ve `cuzdan-cli` (komutlar ve terminal çıktısı). Ayrıntı: `docs/MIMARI.md`. `config/` ve `tests/fixtures/` depo kökünde durur.
 
 Gerçek ekstreler `data/` klasöründe durur ve git'e girmez.
 

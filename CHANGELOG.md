@@ -4,6 +4,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M13
+
+### Eklendi
+- `cuzdan gui`: iced ile masaüstü arayüzü. Özet ekranı (gider, gelir, net, kategorisiz, kategori
+  dökümü, bütçe durumu), ay seçici (`←`/`→`), `1`–`7` kısayolları ve boş veritabanında ilk açılış ekranı.
+  İşlemler, Kategorisiz, Bütçe, İçe aktar, Kurallar ve Ayarlar ekranları M15–M18'de gelecek.
+- IBM Plex Sans/Mono yazı tipleri uygulamaya gömülü (SIL Open Font License 1.1).
+
+### Değişti
+- `change_text` çekirdeğe taşındı; CLI ve TUI aynı yüzde değişimi yazımını kullanıyor.
+
 ## [0.2.0] — M11
 
 ### Eklendi
