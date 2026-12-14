@@ -276,7 +276,18 @@ impl<'de> Deserialize<'de> for Money {
 }
 
 /// Sayıyı Türkçe biçimde binlik noktalarla yazar: `1234567` → `"1.234.567"`.
-pub(crate) fn group_thousands(n: u64) -> String {
+///
+/// `Money`'nin `Display` uygulaması bunu kullanır. Arayüzler tutarı parça parça (lira ve kuruş
+/// ayrı stilde) yazmak istediğinde aynı kuralı tekrar yazmasın diye herkese açık (M13).
+///
+/// # Örnek
+/// ```
+/// use cuzdan_core::money::group_thousands;
+///
+/// assert_eq!(group_thousands(1_234_567), "1.234.567");
+/// assert_eq!(group_thousands(999), "999");
+/// ```
+pub fn group_thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, ch) in digits.chars().enumerate() {
