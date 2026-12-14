@@ -305,3 +305,31 @@ Kararlar: ADR 0015 (para birimi modeli), ADR 0016 (teslim garantisi). Veritaban�
 Mimari değişmedi. Eklenenler: her crate'in `benches/` klasörü (criterion, `harness = false`), `cuzdan-cli/src/paths.rs` (varsayılan yollar: depo içinde
 `config/` ve `data/`, dışında `directories` ile işletim sistemi klasörleri), `.github/workflows/ci.yml` (3 işletim sistemi), kökte `[profile.release]` ve
 `CHANGELOG.md`. Karar: ADR 0017.
+
+---
+
+## M12: arayüz tasarımı (planlanan `cuzdan-gui`)
+
+Kod değişmedi. Bu aşamada masaüstü arayüzünün tasarımı yapıldı (`docs/tasarim/`) ve teknolojisi
+seçildi (ADR 0018: iced). M13'te eklenecek crate'in yeri aşağıda kesikli çizgiyle gösteriliyor:
+TUI gibi çekirdeğe yalnızca port'lar üzerinden bağlanacak, gerçek depoyu `cuzdan-cli` verecek.
+
+```mermaid
+flowchart LR
+    CLI["cuzdan-cli: clap, main"] --> TUI["cuzdan-tui (ratatui)"]
+    CLI --> API["cuzdan-api (axum)"]
+    CLI --> WRK["cuzdan-worker"]
+    CLI -.->|"M13"| GUI["cuzdan-gui (iced)"]
+    CLI --> STO["cuzdan-store (SQLite)"]
+    CLI --> IMP["cuzdan-import"]
+    TUI --> CORE{{"cuzdan-core: port'lar"}}
+    API --> CORE
+    WRK --> CORE
+    GUI -.-> CORE
+    GUI -.-> IMP
+    STO -.->|"gerçekleştirir"| CORE
+```
+
+Tasarımın çekirdekten isteyeceği yeni saf fonksiyonlar (grafik modeli, kural önizlemesi, kuralın
+nedeni, ay sonu tahmini, içe aktarma önizlemesi) `docs/tasarim/EKRANLAR.md` içindeki "Veri"
+satırlarında, ilgili aşamalarıyla listeli.

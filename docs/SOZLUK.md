@@ -136,3 +136,12 @@
 | bağlantı zamanı en iyileme | LTO (link-time optimization) | Derleyicinin crate sınırlarını aşarak satır içi açması; derleme uzar, kod hızlanabilir | M11 |
 | anlamsal sürümleme | SemVer | `MAJOR.MINOR.PATCH`: uyumsuz / yeni özellik / hata düzeltmesi | M11 |
 | sürekli bütünleştirme | CI (continuous integration) | Her değişiklikte derleme, lint ve testin otomatik çalışması | M11 |
+| prototip | prototype | Gerçek uygulamadan önce tasarımı denemek için yapılan, tıklanabilir ama gerçek veri kullanmayan taslak | M12 |
+| tasarım token'ı | design token | Renk, yazı boyutu, boşluk gibi bir tasarım değerinin adlandırılmış hâli (`vurgu`, `ikincil`); kod ham değer yerine adı kullanır | M12 |
+| kontrast oranı | contrast ratio | İki rengin göreli parlaklık oranı (1:1–21:1); metin için en az 4,5:1, grafik işareti için 3:1 | M12 |
+| erişilebilirlik | accessibility (a11y) | Arayüzün görme, renk algısı ya da fare kullanımı farklı olan kişilerce de kullanılabilmesi | M12 |
+| WCAG | Web Content Accessibility Guidelines | Erişilebilirlik ölçütleri; kontrast eşikleri buradan gelir (AA düzeyi) | M12 |
+| eş genişlikli yazı tipi | monospace font | Her karakterin aynı genişlikte olduğu yazı tipi; rakam sütunları alt alta hizalanır | M12 |
+| boş durum | empty state | Gösterilecek veri yokken ekranın ne söylediği ve ne yapmayı önerdiği | M12 |
+| kuru çalıştırma | dry run | Bir işlemin sonucunu, hiçbir şeyi değiştirmeden önceden hesaplayıp göstermek | M12 |
+| bildirim balonu | toast | Ekranın köşesinde kısa süre görünen, işi bölmeyen bilgi mesajı | M12 |
