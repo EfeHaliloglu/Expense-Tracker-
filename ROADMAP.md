@@ -24,7 +24,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 **Masaüstü arayüzü (ikinci kısım)**
 
-- [ ] M12 — Arayüz tasarımı ve prototip
+- [x] M12 — Arayüz tasarımı ve prototip
 - [ ] M13 — Masaüstü iskeleti (`cuzdan-gui`)
 - [ ] M14 — Özet ekranı ve grafikler
 - [ ] M15 — İşlemler tablosu
