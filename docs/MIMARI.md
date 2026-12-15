@@ -426,6 +426,40 @@ flowchart LR
 - `GuiConfig` kuralları taşıyor (`rules`); `cuzdan gui --kurallar` ile verilir, dosya yoksa boş küme.
 - `data::load` hâlâ `find_all` okuyor: 100.000 işlemde ~65 ms, arka planda (ADR 0022).
 
+## M16a: Kategorisiz kutusu ve geri alma
+
+İki yeni iced'siz modül: `inbox` (sıra, seçenekler, kural taslağı, önizleme) ve `edit` (yazma ve
+geri alma). Kayıt arka planda yürür; sonucu `Message::Saved` ile döner ve geçmişe bir `Step` olarak
+girer. Önizleme `State`'te önbellekte durur ve kaydın gönderdiği değerin kendisidir. Gerekçe ve
+ölçümler: ADR 0023.
+
+```mermaid
+flowchart LR
+    subgraph GUI["cuzdan-gui"]
+        DATA["data: load"] -->|"InboxData::build<br/>(bütün aylar)"| SNAP["Snapshot.inbox"]
+        STATE["state<br/>inbox: InboxState, rules: Rules,<br/>preview: CachedPreview,<br/>history: VecDeque&lt;Step&gt;"]
+        STATE -->|"inbox::update,<br/>refresh_preview"| INBOX["inbox (saf)<br/>queue, options, preview,<br/>classification"]
+        VIEW["view::inbox::screen"] -->|"yalnızca çizer"| STATE
+        STATE -->|"Effect::Classify /<br/>Effect::Undo"| APP["app: perform<br/>spawn_blocking"]
+        APP -->|"edit::apply / undo"| EDIT["edit (saf olmayan)<br/>doğrula → depo → dosya<br/>Command, Step, rollback"]
+        APP -->|"Saved / Undone"| STATE
+    end
+    INBOX -->|"with_rule, plan"| CORE{{"cuzdan-core: rules<br/>RuleDraft, Planned"}}
+    EDIT -->|"set_category,<br/>clear_category"| REPO{{"depo port'u"}}
+    EDIT -->|"ekle / kes (set_len)"| FILE[("kurallar.toml")]
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `inbox` | sıra, kategori seçenekleri (sabitlenmiş), kural önizlemesi, kayıt isteği | hayır |
+| `edit` | `Classification`'ı yazmak, `Step`'i geri almak, kısmi başarısızlıkta geri sarmak | hayır |
+| `view::inbox` | Kategorisiz ekranının widget ağacı | evet |
+
+- Çekirdeğe eklenen: `TransactionRepository::clear_category`, `RuleSet::plan` / `Planned`,
+  `with_rule`, `categories`, `RuleDraft` / `NewRule`.
+- `GuiConfig.rules_path`: kuralların yazılacağı dosya. `GuiConfig.rules` artık yalnızca başlangıç
+  değeri; güncel kurallar `State.rules`'ta.
+
 ### Görünen ad
 
 Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam

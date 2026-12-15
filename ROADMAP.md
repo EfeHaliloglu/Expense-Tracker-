@@ -28,7 +28,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M13 — Masaüstü iskeleti (`cuzdan-gui`)
 - [x] M14 — Özet ekranı ve grafikler
 - [x] M15 — İşlemler tablosu
-- [ ] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
+- [x] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
 - [ ] M16b — Kurallar ekranı
 - [ ] M17 — İçe aktarma akışı ve arka plan görevleri
 - [ ] M18 — Bütçe, ayarlar ve son cila
@@ -719,3 +719,7 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - GUI İşlemler (M17 ile): ayrıntı panelinde kaynak dosya, satır ve biçim (şema göçü: işlemle birlikte saklamak); parmak izini tek işlem için anlamlı göstermek
 - GUI İşlemler: aramada eşleşen kısmı vurgulamak; Açıklama ve Kategori sütunlarına göre sıralama; sütun genişliğini sürükleyerek değiştirmek
 - GUI İşlemler: `Esc` arama kutusu odaktayken de aramayı temizlesin (iced `text_input` tuşu yakalıyor; özel bir widget ya da `on_submit`/odak durumunu izlemek gerekir)
+- GUI Kategorisiz: kutu verisini (`InboxData`) ay değişiminde yeniden kurmamak; yalnızca yazmadan sonra. M16a ölçümü: 100.000 işlemde `data::load` 48–110 ms, bunun ~66 ms'si kutu (ADR 0023)
+- GUI Kategorisiz: önizlemeyi kalıp yazılırken arka planda hesaplamak ya da bekleyen işlemlerin normalize edilmiş açıklamalarını yüklemede saklamak (M15'teki arama anahtarları gibi); şu an 100.000 işlemde tuş başına ~24 ms
+- TUI: `append_rule` ve kategori atamasını `cuzdan-gui::edit`'teki doğrula → depo → dosya akışıyla ortaklaştırmak (geri alma TUI'ye de gelir)
+- GUI Kategorisiz: kalıp kutusuna klavyeyle odaklanma kısayolu (`Tab` ya da `/`); şu an fareyle

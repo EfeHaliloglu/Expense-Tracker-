@@ -177,3 +177,11 @@
 | ad alanı | namespace | Rust'ta tipler/modüller ile değerler/fonksiyonlar ayrı ad alanlarındadır; bir `use` ikisine de ad getirebilir | M15 |
 | widget işlemi | widget operation | iced'de odak, kaydırma gibi widget iç durumuna kimlikle (`Id`) ulaşan `Task` | M15 |
 | doyuran dönüşüm | saturating cast (`as`) | Sığmayan değeri en yakın sınıra çeken dönüşüm; `f32 as usize`'da NaN → 0, eksi → 0 | M15 |
+| komut nesnesi | command object / command pattern | Yapılan değişikliği ve tersine çevirmek için gereken eski değeri taşıyan değer; Rust'ta bir enum kolu (`edit::Command`) | M16a |
+| halka tampon | ring buffer (`VecDeque`) | İki ucundan da O(1) ekleme/çıkarma yapılan kuyruk; sınırlı geçmiş için | M16a |
+| giriş API'si | entry API (`BTreeMap::entry`) | "Anahtar yoksa ekle, sonra değerini ver" işini tek aramada yapan harita arayüzü | M16a |
+| kimlikle eşitlik | identity equality (`Arc::ptr_eq`) | İki değerin içeriği değil, aynı bellekteki aynı değer olup olmadığı | M16a |
+| önbelleğe alma | memoization | Pahalı bir hesabın sonucunu girdileriyle saklayıp girdiler değişmedikçe yeniden kullanmak | M16a |
+| geçici değer | temporary value | Bir ifadenin ortasında oluşan adsız değer; ifadenin sonunda düşer (E0716) | M16a |
+| geri alma | undo | Son adımın yaptığı değişiklikleri tersine çevirmek | M16a |
+| kısmi başarısızlık | partial failure | Birden çok yere yazılırken bir kısmının başarılı, bir kısmının başarısız olması; geri sarma (rollback) gerekir | M16a |

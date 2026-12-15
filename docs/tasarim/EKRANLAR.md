@@ -69,19 +69,22 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
 **Amaç:** Tanınmayan işlemleri hızla sınıflandırmak ve bunu kalıcı kurala çevirmek.
 
 - Solda bekleyen işlemler listesi (`○` bekliyor, `●` şu an, `✓` bitti + seçilen kategori).
-- Ortada işlemin açıklaması ve tutarı büyük, altında kategori düğmeleri (`1`–`7`, `8` yeni kategori),
-  "Şimdilik atla" (`S`).
+- Ortada işlemin açıklaması ve tutarı büyük, altında kategori düğmeleri (`1`–`8`, `9` yeni kategori),
+  "Şimdilik atla" (`S`). Numaralar oturum boyunca sabit (M16a ekran denemesi: kullanıma göre
+  yeniden sıralanınca kayıttan sonra kayıyordu).
 - Kategori seçilince **kural paneli**: "Benzer işlemler için kural ekle" (varsayılan açık),
   eşleşme türü (içeriyor / ile başlıyor / düzenli ifade), önerilen kalıp (düzenlenebilir),
   eklenecek TOML bloğunun önizlemesi.
-- **Canlı önizleme:** kalıp değiştikçe "Bu kural N kayıtlı işlemle daha eşleşiyor" ve ilk eşleşenler.
-  Eşleşenlerden başka kategoride olanlar varsa sarı uyarı ("kural onları değiştirmez"). Eşleşen
-  kategorisiz işlemlere de uygulama seçeneği.
+- **Canlı önizleme:** kalıp değiştikçe "Kaydedince N kategorisiz işlem daha kategori alacak" ve ilk
+  beşi. Eşleşenlerden başka kategoride olanlar varsa sarı uyarı ("kural onları değiştirmez").
+  Kalıp şu anki işleme uymuyorsa ayrı bir uyarı. Kural açıkken eşleşen kategorisizlere uygulama
+  ayrı bir seçenek değil, kaydın parçası (M16a: önizleme = kayıt).
 - `Enter` kaydet ve sonraki; `Ctrl+Z` son atamayı ve eklenen kuralı geri alır (balonda da "Geri al").
 - Geçersiz düzenli ifade → kutu kırmızı kenarlı, kaydet düğmesi devre dışı.
 - **Durumlar:** Hepsi bitti → "kategorisiz işlem kalmadı" özeti (kaç işlem, kaç kural).
-- **Veri:** `find_uncategorized`, `set_category`, `rules::suggest_pattern` (M08). Önizleme için
-  depoya yazmayan saf bir eşleştirme fonksiyonu (M16). Geri alma: komut nesneleri (ADR 0020, M16).
+- **Veri:** `Snapshot.inbox` (yüklemede, bütün aylar), `set_category` / `clear_category`,
+  `rules::suggest_pattern` (M08). Önizleme: `RuleSet::with_rule` + `RuleSet::plan` (kuru
+  çalıştırma). Geri alma: komut nesneleri (ADR 0023). Bildirim şeridi üst çubuğun altında.
 
 ## 4. İçe aktar (M17)
 

@@ -4,6 +4,19 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M16a
+
+### Eklendi
+- Masaüstü Kategorisiz ekranı: bütün aylardaki kategorisiz işlemler tek sırada; `1`–`8` kategori,
+  `9` yeni kategori, `S` şimdilik atla, `Enter` kaydet ve sonraki.
+- Kategori seçilince kural paneli: önerilen kalıp, eşleşme türü (içeriyor / ile başlıyor / düzenli
+  ifade), canlı önizleme ("Kaydedince N kategorisiz işlem daha kategori alacak"), başka kategorideki
+  eşleşenler için uyarı ve `kurallar.toml`'a eklenecek blok.
+- `Ctrl+Z` ve bildirimdeki "Geri al": son kaydı geri alır; veritabanındaki kategoriler ve
+  `kurallar.toml` eski hâline döner. Son 20 adım geri alınabilir. Dosya o arada elle
+  değiştirildiyse geri alma hiçbir şeye dokunmadan reddedilir.
+- Ekranlar arası geçiş her ekranda `Ctrl+1`…`Ctrl+7` ile de yapılabilir.
+
 ## [Yayımlanmadı] — M15
 
 ### Eklendi
