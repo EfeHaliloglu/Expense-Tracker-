@@ -52,6 +52,14 @@ impl Category {
         Category(Category::OTHER_NAME.to_string())
     }
 
+    /// Bu, kategorisiz harcamaların toplandığı `"Diğer"` kategorisi mi?
+    ///
+    /// Karşılaştırma için `== Category::other()` de yazılabilirdi ama her çağrıda yeni bir
+    /// `String` ayırırdı; ada bakmak yeterli.
+    pub fn is_other(&self) -> bool {
+        self.0 == Category::OTHER_NAME
+    }
+
     /// Kategorinin adı.
     pub fn name(&self) -> &str {
         &self.0
@@ -94,5 +102,7 @@ mod tests {
     #[test]
     fn other_is_diger() {
         assert_eq!(Category::other().name(), "Diğer");
+        assert!(Category::other().is_other());
+        assert!(!Category::new("Market").unwrap().is_other());
     }
 }
