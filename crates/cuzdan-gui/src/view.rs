@@ -6,6 +6,12 @@
 
 use std::sync::LazyLock;
 
+// [OGREN] `mod inbox;` bir DOSYA modülünün içinde: Rust 2018'den beri `view.rs`'in alt modülleri
+// `view/` klasöründe durabilir (`src/view/inbox.rs`); eski `view/mod.rs` düzenine gerek yok.
+mod inbox;
+
+pub use inbox::{NEW_CATEGORY_ID, PATTERN_ID};
+
 use iced::widget::{
     Space, button, canvas, column, container, rich_text, row, scrollable, span, svg, text,
     text_input,
@@ -25,7 +31,7 @@ use crate::data::Snapshot;
 use crate::format::{self, AmountText, Sign};
 use crate::icon;
 use crate::plot::{Bar, Caches, Gauge, SpendingLine};
-use crate::state::{Data, Message, Screen, State};
+use crate::state::{Data, Message, Notice, Screen, State};
 use crate::table::{self, CategoryFilter, Direction, Reason, SortColumn, Viewport};
 use crate::theme::{self, Palette, size, space};
 
@@ -46,7 +52,12 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let palette = theme::LIGHT;
 
-    let main = column![header(state, palette), body(state, config, caches, palette)]
+    let mut main = column![header(state, palette)];
+    if let Some(notice) = &state.notice {
+        main = main.push(notice_bar(notice, palette));
+    }
+    let main = main
+        .push(body(state, caches, palette))
         .width(Length::Fill)
         .height(Length::Fill);
 
@@ -340,16 +351,25 @@ fn month_switcher<'a>(
 
 // --- Gövde --------------------------------------------------------------------------------------
 
-fn body<'a>(
-    state: &'a State,
-    config: &'a GuiConfig,
-    caches: &'a Caches,
-    palette: Palette,
-) -> Element<'a, Message> {
+fn body<'a>(state: &'a State, caches: &'a Caches, palette: Palette) -> Element<'a, Message> {
     // İşlemler ekranı kendi kaydırmasını yönetir (araç satırı ve başlık sabit, yalnızca satırlar
     // kayar); bu yüzden dıştaki `scrollable`'a konmaz.
-    if let (Data::Ready { snapshot, .. }, Screen::Transactions) = (&state.data, state.screen) {
-        return container(transactions(state, snapshot, &config.rules, palette))
+    // Kategorisiz ekranı da öyle: soldaki sıra ve ortadaki alan ayrı ayrı kayar.
+    let own_layout: Option<Element<'a, Message>> = match (&state.data, state.screen) {
+        (Data::Ready { snapshot, .. }, Screen::Transactions) => {
+            Some(transactions(state, snapshot, &state.rules, palette))
+        }
+        (Data::Ready { snapshot, .. }, Screen::Uncategorized) => Some(inbox::screen(
+            &snapshot.inbox,
+            &state.inbox,
+            &state.rules,
+            state.writing,
+            palette,
+        )),
+        _ => None,
+    };
+    if let Some(content) = own_layout {
+        return container(content)
             .padding(Padding {
                 top: space::XL,
                 right: space::PAGE,
@@ -1378,6 +1398,44 @@ fn reason_text(transaction: &Transaction, rules: &RuleSet) -> String {
         ),
         Reason::NoRule => "Hiçbir kural eşleşmedi.".to_string(),
     }
+}
+
+/// Üst çubuğun altındaki bildirim şeridi (kayıt, geri alma, hata).
+fn notice_bar<'a>(notice: &'a Notice, palette: Palette) -> Element<'a, Message> {
+    let mut line = row![
+        text(notice.text.as_str())
+            .size(size::BODY)
+            .width(Length::Fill),
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center);
+    if notice.undoable {
+        line = line.push(
+            button(text("Geri al   Ctrl+Z").size(size::SMALL))
+                .padding(Padding::from([3.0, 10.0]))
+                .on_press(Message::Undo)
+                .style(theme::secondary_button(palette)),
+        );
+    }
+    line = line.push(
+        button(text("Kapat").size(size::SMALL))
+            .padding(Padding::from([3.0, 10.0]))
+            .on_press(Message::DismissNotice)
+            .style(theme::nav_button(palette, false)),
+    );
+    container(
+        container(line)
+            .padding(Padding::from([6.0, 12.0]))
+            .width(Length::Fill)
+            .style(theme::notice(palette, notice.error)),
+    )
+    .padding(Padding {
+        top: space::M,
+        right: space::PAGE,
+        bottom: 0.0,
+        left: space::PAGE,
+    })
+    .into()
 }
 
 /// Boş veritabanı: "Defter boş" ekranı (EKRANLAR.md, bölüm 8).

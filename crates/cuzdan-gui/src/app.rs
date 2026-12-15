@@ -4,6 +4,7 @@
 //! Mantık `state` modülünde, çizim `view` modülünde. Bu modül ikisini iced'e ve depoya bağlayan
 //! ince katmandır: TUI'deki `app::dispatch` ile aynı rolü oynar (ADR 0013, ADR 0019).
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use chrono::{Local, NaiveDate};
@@ -17,8 +18,10 @@ use iced::{Size, Subscription, Task, Theme, window};
 use thiserror::Error;
 
 use crate::data::{self, Loaded};
+use crate::edit::{self, Classification, EditError, Step};
+use crate::inbox::InboxMessage;
 use crate::plot::Caches;
-use crate::state::{Effect, Message, Screen, State};
+use crate::state::{Effect, FocusTarget, Message, Reverted, Rules, Saved, Screen, State};
 use crate::{icon, theme, view};
 
 /// Uygulamanın kullanıcıya görünen adı (pencere başlığı, kenar çubuğu).
@@ -36,8 +39,11 @@ pub struct GuiConfig {
     /// Kenar çubuğunun altında gösterilen veritabanı adı (ör. `cuzdan.db`). Tam yol değil:
     /// dar sütuna sığmaz ve ekran görüntüsünde kullanıcı adını gösterir.
     pub database_label: String,
-    /// Kategori kuralları: İşlemler ekranındaki "kategorinin nedeni" için (boş olabilir).
+    /// Açılıştaki kategori kuralları (boş olabilir). Sonrasında kurallar `State`'te yaşar:
+    /// kategorisiz kutusu kural ekleyip geri aldıkça değişirler.
     pub rules: RuleSet,
+    /// Kural dosyasının yolu: kategorisiz kutusu yeni kuralları buraya ekler.
+    pub rules_path: PathBuf,
 }
 
 /// Masaüstü uygulaması çalışırken oluşabilecek hatalar.
@@ -70,7 +76,12 @@ where
     R: TransactionRepository + Send + 'static,
 {
     fn boot(repo: Arc<Mutex<R>>, config: Arc<GuiConfig>) -> (App<R>, Task<Message>) {
-        let (state, effect) = State::new(Local::now().date_naive());
+        // [OGREN] `config.rules.clone()`: `boot` birden çok kez çağrılabilen bir `Fn` (aşağıda
+        // `run`) ve `config` paylaşılan bir `Arc`; kuralları oradan TAŞIYAMAYIZ (move), çünkü
+        // başkası da sahip. Durum kendi kopyasına sahip olmalı; kopya, kural sayısı kadar ve
+        // açılışta bir kez (derlenmiş `Regex`'ler `Arc` içinde paylaşılır, yeniden derlenmez).
+        let rules = Rules::new(config.rules.clone());
+        let (state, effect) = State::new(Local::now().date_naive(), rules);
         let app = App {
             state,
             repo,
@@ -114,7 +125,11 @@ where
             // durumudur; `State`'te değil iced'in widget ağacında yaşar. Onlara bir kimlikle
             // (`Id`) ulaşılır ve istek bir `Task` olarak verilir. Böylece `update` saf kalır:
             // yalnızca "şuraya kaydır" der, kaydırmayı çerçeve yapar.
-            Effect::FocusSearch => operation::focus(view::SEARCH_ID),
+            Effect::Focus(target) => operation::focus(match target {
+                FocusTarget::Search => view::SEARCH_ID,
+                FocusTarget::NewCategory => view::NEW_CATEGORY_ID,
+                FocusTarget::Pattern => view::PATTERN_ID,
+            }),
             Effect::ScrollTableTo(y) => operation::scroll_to(
                 view::TABLE_ID,
                 // `x: None`: yatay konuma dokunma.
@@ -123,6 +138,99 @@ where
                     y: Some(y),
                 },
             ),
+            Effect::Classify(classification) => Task::perform(
+                save_in_background(
+                    Arc::clone(&self.repo),
+                    self.config.rules_path.clone(),
+                    classification,
+                ),
+                Message::Saved,
+            ),
+            Effect::Undo(step) => Task::perform(
+                undo_in_background(Arc::clone(&self.repo), self.config.rules_path.clone(), step),
+                Message::Undone,
+            ),
+        }
+    }
+}
+
+/// Sınıflandırmayı arka planda yazar (`edit::apply`).
+async fn save_in_background<R>(
+    repo: Arc<Mutex<R>>,
+    rules_path: PathBuf,
+    classification: Classification,
+) -> Result<Saved, String>
+where
+    R: TransactionRepository + Send + 'static,
+{
+    // [OGREN] Closure'un dönüş tipi AÇIKÇA yazıldı (`-> Result<Saved, EditError>`). Yazılmadığında
+    // E0283 ("type annotations needed ... cannot infer type of the type parameter `E`") çıktı:
+    // `?` hatayı `From::from` ile HERHANGİ bir tipe çevirebilir, `with_repo` da yalnızca
+    // `E: Display` diyor; derleyicinin elinde `E`'yi tek bir tipe bağlayacak bilgi yok.
+    // Bkz. docs/ogrenme/M16a, derleyici günlüğü.
+    with_repo(repo, move |repo| -> Result<Saved, EditError> {
+        let applied = edit::apply(repo, &rules_path, &classification)?;
+        Ok(Saved {
+            classification,
+            step: applied.step,
+            rules: applied.rules.map(Rules::new),
+            by_rule: applied.by_rule,
+        })
+    })
+    .await
+}
+
+/// Adımı arka planda geri alır (`edit::undo`).
+async fn undo_in_background<R>(
+    repo: Arc<Mutex<R>>,
+    rules_path: PathBuf,
+    step: Step,
+) -> Result<Reverted, String>
+where
+    R: TransactionRepository + Send + 'static,
+{
+    with_repo(repo, move |repo| -> Result<Reverted, EditError> {
+        let undone = edit::undo(repo, &rules_path, &step)?;
+        Ok(Reverted {
+            step,
+            rules: undone.rules.map(Rules::new),
+        })
+    })
+    .await
+}
+
+// [OGREN] GENERİK ARKA PLAN YARDIMCISI. `work: F` bir closure; `F: FnOnce(&mut R) -> Result<T, E>`
+// "depoyu değiştirilebilir ödünç alıp bir kez çalışan iş" demek. `+ Send + 'static`: closure
+// başka bir iş parçacığına gidiyor ve bu fonksiyon bittikten sonra da yaşayabilir; içine
+// yakaladığı her şey (yol, istek) bu yüzden SAHİPLİ olmalı (`move`). `E: Display` hatayı
+// arayüzün göstereceği metne çevirmek için yeterli; hangi hata tipi olduğu umurumuzda değil.
+// [KIYAS] C#'ta `Task.Run(() => work(repo))`; fark yine `Send`/`'static` denetiminde.
+/// Depoyu kilitleyip `work`'ü engelleyici iş parçacığında çalıştırır; hatayı metne çevirir.
+async fn with_repo<R, T, E, F>(repo: Arc<Mutex<R>>, work: F) -> Result<T, String>
+where
+    R: TransactionRepository + Send + 'static,
+    T: Send + 'static,
+    E: std::fmt::Display,
+    F: FnOnce(&mut R) -> Result<T, E> + Send + 'static,
+{
+    let joined = tokio::task::spawn_blocking(move || {
+        // Kilit zehirlenmesi için bkz. `load_in_background`'daki [DIKKAT].
+        let mut repo = repo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        work(&mut repo).map_err(|error| error.to_string())
+    })
+    .await;
+
+    match joined {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "arka plan işi başarısız");
+            Err(error)
+        }
+        Err(join_error) => {
+            tracing::error!(%join_error, "arka plan görevi çöktü");
+            Err(format!("görev çöktü: {join_error}"))
         }
     }
 }
@@ -182,14 +290,29 @@ fn subscription<R>(_app: &App<R>) -> Subscription<Message> {
     keyboard::listen().filter_map(map_key)
 }
 
-/// iced'in tuş olayını bizim mesajımıza çevirir. Değiştirici tuşlu (Ctrl/Alt) basışlar yok sayılır:
-/// `Ctrl+1` gibi kombinasyonlar ileride başka işler için ayrılabilir.
+/// iced'in tuş olayını bizim mesajımıza çevirir.
+///
+/// `Ctrl+Z` geri alır, `Ctrl+1`–`7` her ekranda ekran seçer. Değiştiricisiz rakamlar
+/// `Message::Digit` olur: Kategorisiz ekranında kategori, başka ekranlarda ekran seçer.
 fn map_key(event: keyboard::Event) -> Option<Message> {
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
         return None;
     };
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+    if modifiers.alt() || modifiers.logo() {
         return None;
+    }
+    if modifiers.control() {
+        let Key::Character(character) = key else {
+            return None;
+        };
+        return match character.as_str() {
+            "z" | "Z" => Some(Message::Undo),
+            other => other
+                .parse::<usize>()
+                .ok()
+                .and_then(Screen::from_number)
+                .map(Message::Navigate),
+        };
     }
     // [DIKKAT] Buraya yalnızca hiçbir widget'ın YAKALAMADIĞI tuşlar gelir (`keyboard::listen`,
     // `Status::Ignored`). Arama kutusuna yazılan `j` ya da `1` kutuya gider, kısayol olmaz. `Esc`
@@ -198,17 +321,14 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
     match key {
         Key::Named(Named::ArrowLeft) => Some(Message::PreviousMonth),
         Key::Named(Named::ArrowRight) => Some(Message::NextMonth),
-        Key::Named(Named::Enter) => Some(Message::ToggleDetail),
+        Key::Named(Named::Enter) => Some(Message::Enter),
         Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Character(character) => match character.as_str() {
             "j" => Some(Message::SelectNext),
             "k" => Some(Message::SelectPrevious),
             "/" => Some(Message::FocusSearch),
-            other => other
-                .parse::<usize>()
-                .ok()
-                .and_then(Screen::from_number)
-                .map(Message::Navigate),
+            "s" | "S" => Some(Message::Inbox(InboxMessage::Skip)),
+            other => other.parse::<usize>().ok().map(Message::Digit),
         },
         _ => None,
     }
@@ -277,10 +397,13 @@ mod tests {
     }
 
     #[test]
-    fn number_keys_navigate_and_arrows_change_month() {
+    fn number_keys_and_arrows() {
+        // Değiştiricisiz rakam ekrana göre yorumlanır (state); Ctrl+rakam her yerde ekran seçer.
         let three = press(Key::Character("3".into()), Modifiers::empty());
+        assert!(matches!(map_key(three), Some(Message::Digit(3))));
+        let ctrl_three = press(Key::Character("3".into()), Modifiers::CTRL);
         assert!(matches!(
-            map_key(three),
+            map_key(ctrl_three),
             Some(Message::Navigate(Screen::Uncategorized))
         ));
         let left = press(Key::Named(Named::ArrowLeft), Modifiers::empty());
@@ -289,12 +412,23 @@ mod tests {
 
     #[test]
     fn modified_and_unknown_keys_are_ignored() {
-        let ctrl_one = press(Key::Character("1".into()), Modifiers::CTRL);
-        assert!(map_key(ctrl_one).is_none());
-        let nine = press(Key::Character("9".into()), Modifiers::empty());
-        assert!(map_key(nine).is_none());
+        let alt_one = press(Key::Character("1".into()), Modifiers::ALT);
+        assert!(map_key(alt_one).is_none());
+        let ctrl_nine = press(Key::Character("9".into()), Modifiers::CTRL);
+        assert!(map_key(ctrl_nine).is_none());
         let letter = press(Key::Character("a".into()), Modifiers::empty());
         assert!(map_key(letter).is_none());
+    }
+
+    #[test]
+    fn inbox_and_undo_keys() {
+        let ctrl_z = press(Key::Character("z".into()), Modifiers::CTRL);
+        assert!(matches!(map_key(ctrl_z), Some(Message::Undo)));
+        let skip = press(Key::Character("s".into()), Modifiers::empty());
+        assert!(matches!(
+            map_key(skip),
+            Some(Message::Inbox(InboxMessage::Skip))
+        ));
     }
 
     #[test]
@@ -304,7 +438,7 @@ mod tests {
         assert!(matches!(key("k"), Some(Message::SelectPrevious)));
         assert!(matches!(key("/"), Some(Message::FocusSearch)));
         let enter = press(Key::Named(Named::Enter), Modifiers::empty());
-        assert!(matches!(map_key(enter), Some(Message::ToggleDetail)));
+        assert!(matches!(map_key(enter), Some(Message::Enter)));
         let escape = press(Key::Named(Named::Escape), Modifiers::empty());
         assert!(matches!(map_key(escape), Some(Message::Escape)));
     }
@@ -316,6 +450,7 @@ mod tests {
             budget: Budget::default(),
             database_label: "bellek".to_string(),
             rules: RuleSet::default(),
+            rules_path: PathBuf::from("kurallar.toml"),
         });
         let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
         let loaded = load_in_background(repo, config, None, today).await;

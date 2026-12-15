@@ -5,7 +5,7 @@
 //! başka bir `Palette` değeri seçmek demektir.
 
 use iced::font::{Family, Weight};
-use iced::widget::{button, container, text_input};
+use iced::widget::{button, checkbox, container, text_input};
 use iced::{Background, Border, Color, Font, Theme};
 
 // [OGREN] `const fn`: derleme zamanında çalıştırılabilen fonksiyon. Aşağıdaki `LIGHT` ve `DARK`
@@ -416,6 +416,69 @@ pub fn table_row(
             text_color: palette.ink,
             ..button::Style::default()
         }
+    }
+}
+
+/// Onay kutusu: işaretliyse mürekkep zemin ve zemin renginde tik.
+pub fn check(palette: Palette) -> impl Fn(&Theme, checkbox::Status) -> checkbox::Style {
+    move |_theme, status| {
+        let (checked, hovered) = match status {
+            checkbox::Status::Active { is_checked } | checkbox::Status::Disabled { is_checked } => {
+                (is_checked, false)
+            }
+            checkbox::Status::Hovered { is_checked } => (is_checked, true),
+        };
+        let background = if checked {
+            palette.ink
+        } else {
+            palette.surface
+        };
+        let border_color = if checked || hovered {
+            palette.ink
+        } else {
+            palette.rule
+        };
+        checkbox::Style {
+            background: Background::Color(background),
+            icon_color: palette.background,
+            border: Border::default()
+                .rounded(radius::BADGE)
+                .width(1)
+                .color(border_color),
+            text_color: Some(palette.ink),
+        }
+    }
+}
+
+/// Bildirim şeridi: bilgi için yüzey zemini ve ince kenarlık, hata için `asim` tonları.
+pub fn notice(palette: Palette, error: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| {
+        let (background, text, border) = if error {
+            (palette.danger_background, palette.danger, palette.danger)
+        } else {
+            (palette.surface, palette.ink, palette.rule)
+        };
+        container::Style {
+            background: Some(Background::Color(background)),
+            text_color: Some(text),
+            border: Border::default()
+                .rounded(radius::CONTROL)
+                .width(1)
+                .color(border),
+            ..container::Style::default()
+        }
+    }
+}
+
+/// Kod bloğu ve kural paneli gibi çerçeveli yüzeyler.
+pub fn panel(palette: Palette) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| container::Style {
+        background: Some(Background::Color(palette.surface)),
+        border: Border::default()
+            .rounded(radius::CONTROL)
+            .width(1)
+            .color(palette.hairline),
+        ..container::Style::default()
     }
 }
 

@@ -4,14 +4,19 @@
 //! durumu değiştirir ve yapılması gereken yan etkiyi bir `Effect` DEĞERİ olarak döndürür; onu
 //! yürütmek `app` modülünün işidir. Bu yüzden bütün etkileşim mantığı pencere açmadan test edilir.
 
+use std::collections::VecDeque;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
 use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
+use cuzdan_core::rules::RuleSet;
 use cuzdan_core::transaction::Transaction;
 
 use crate::data::{Loaded, Snapshot};
+use crate::edit::{Classification, Step};
+use crate::inbox::{self, InboxMessage, InboxState, Outcome};
 use crate::table::{self, CategoryFilter, SortColumn, TableQuery, Viewport};
 
 /// Kenar çubuğundaki ekranlar, kısayol sırasıyla (`1`–`7`).
@@ -75,12 +80,101 @@ impl Screen {
     /// Ekran henüz yapılmadıysa hangi aşamada yapılacağı (yer tutucu ekranda gösterilir).
     pub fn planned_stage(self) -> Option<&'static str> {
         match self {
-            Screen::Summary | Screen::Transactions => None,
-            Screen::Uncategorized | Screen::Rules => Some("M16"),
+            Screen::Summary | Screen::Transactions | Screen::Uncategorized => None,
+            Screen::Rules => Some("M16b"),
             Screen::Import => Some("M17"),
             Screen::Budget | Screen::Settings => Some("M18"),
         }
     }
+}
+
+/// Geri alma geçmişinin en fazla adım sayısı.
+pub const HISTORY_LIMIT: usize = 20;
+
+// [OGREN] NEWTYPE ile eşitliği kendimiz tanımlamak. `State` testlerde `PartialEq` ile
+// karşılaştırılıyor ama `RuleSet` `PartialEq` DEĞİL (içindeki `Regex` karşılaştırılamaz: iki
+// farklı yazılmış ifade aynı dili tanıyabilir). `Rules`, `Arc<RuleSet>`'i sarar ve eşitliği
+// "aynı kümeyi mi gösteriyorlar?" diye tanımlar (`Arc::ptr_eq`): kurallar ancak dosyadan yeniden
+// okununca değişir ve her okuma yeni bir `Arc` üretir. `Deref` sayesinde `rules.categorize(..)`
+// doğrudan çağrılır, sarmalayıcı görünmez olur.
+// [KIYAS] C#'ta `Equals`'ı override etmek ya da `ReferenceEquals` kullanmak. Rust'ta eşitlik bir
+// trait'tir (`PartialEq`); ya türetilir ya da elle yazılır, varsayılan referans eşitliği yoktur.
+/// Kural kümesi: ucuz kopyalanır, eşitliği "aynı küme mi?" demektir.
+#[derive(Debug, Clone, Default)]
+pub struct Rules(Arc<RuleSet>);
+
+impl Rules {
+    /// Kümeyi sarar.
+    pub fn new(rules: RuleSet) -> Rules {
+        Rules(Arc::new(rules))
+    }
+}
+
+impl PartialEq for Rules {
+    fn eq(&self, other: &Rules) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Deref for Rules {
+    type Target = RuleSet;
+
+    fn deref(&self) -> &RuleSet {
+        &self.0
+    }
+}
+
+/// Bir kaydın sonucu (arka plandan `Message::Saved` ile gelir).
+#[derive(Debug, Clone)]
+pub struct Saved {
+    /// Kaydedilen istek.
+    pub classification: Classification,
+    /// Geri almak için adım.
+    pub step: Step,
+    /// Kural eklendiyse yeni kural kümesi.
+    pub rules: Option<Rules>,
+    /// Kuralın ayrıca kategori verdiği işlem sayısı.
+    pub by_rule: usize,
+}
+
+/// Bir geri almanın sonucu (`Message::Undone`).
+#[derive(Debug, Clone)]
+pub struct Reverted {
+    /// Geri alınan adım.
+    pub step: Step,
+    /// Kural dosyası geri alındıysa yeniden okunmuş kurallar.
+    pub rules: Option<Rules>,
+}
+
+/// Geri alma geçmişindeki bir adım.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryEntry {
+    /// Adım.
+    pub step: Step,
+    /// Kullanıcıya gösterilen kısa açıklama ("“TAKSİ 34” → Ulaşım").
+    pub label: String,
+}
+
+/// Ekranın üstünde gösterilen bildirim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Metin.
+    pub text: String,
+    /// Hata mı?
+    pub error: bool,
+    /// "Geri al" düğmesi gösterilsin mi?
+    pub undoable: bool,
+}
+
+/// Odaklanılabilen giriş kutuları (`Effect::Focus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusTarget {
+    /// İşlemler: arama kutusu.
+    Search,
+    /// Kategorisiz: yeni kategori kutusu.
+    NewCategory,
+    /// Kategorisiz: kalıp kutusu.
+    Pattern,
 }
 
 /// Uygulamanın verisinin o anki hâli.
@@ -147,22 +241,42 @@ pub enum Message {
     FocusSearch,
     /// İşlemler tablosu kaydırıldı (görünen alan değişti).
     TableScrolled(Viewport),
+    /// Değiştiricisiz rakam tuşu: Kategorisiz ekranında kategori, başka ekranlarda ekran seçer.
+    Digit(usize),
+    /// `Enter`: ekrana göre (İşlemler: ayrıntı paneli, Kategorisiz: kaydet).
+    Enter,
+    /// `Ctrl+Z`: son adımı geri al.
+    Undo,
+    /// Kategorisiz kutusunun mesajları.
+    Inbox(InboxMessage),
+    /// Arka plandaki kayıt bitti.
+    Saved(Result<Saved, String>),
+    /// Arka plandaki geri alma bitti.
+    Undone(Result<Reverted, String>),
+    /// Bildirimi kapat.
+    DismissNotice,
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
 // [OGREN] `Eq` artık türetilmiyor, yalnızca `PartialEq`: `ScrollTableTo` bir `f32` taşıyor ve
 // `f32` `Eq` DEĞİLDİR, çünkü `NaN != NaN`. `Eq` "her değer kendine eşittir" (yansıma) sözü verir;
 // kayan noktalı sayılar bu sözü tutamaz. Testlerdeki `assert_eq!` için `PartialEq` yeterli.
-#[derive(Debug, Clone, Copy, PartialEq)]
+// M16'da `Copy` da gitti: `Classify` ve `Undo` yığında (heap) veri taşıyor (`Vec`, `String`).
+// `Copy` yalnızca bit bit kopyalanabilen tiplere verilebilir; artık `Effect` taşınır (move).
+#[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
     /// Bir şey yapma.
     None,
     /// Bu ayın verisini yükle (`None`: en yeni ay).
     Load(Option<YearMonth>),
-    /// Arama kutusuna odaklan.
-    FocusSearch,
+    /// Bir giriş kutusuna odaklan.
+    Focus(FocusTarget),
     /// İşlemler tablosunu bu dikey konuma kaydır (piksel).
     ScrollTableTo(f32),
+    /// Sınıflandırmayı depoya ve kural dosyasına yaz.
+    Classify(Classification),
+    /// Adımı geri al.
+    Undo(Step),
 }
 
 /// İşlemler ekranının durumu: kullanıcının SEÇTİKLERİ. Süzülmüş liste burada değil, her seferinde
@@ -200,16 +314,34 @@ pub struct State {
     pub today: NaiveDate,
     /// İşlemler ekranının durumu. Ay değişse de korunur: arama ve süzgeçler aynı kalır.
     pub table: TableState,
+    /// Kategori kuralları (kural eklenip geri alındıkça değişir).
+    pub rules: Rules,
+    /// Kategorisiz kutusunun durumu.
+    pub inbox: InboxState,
+    /// Geri alınabilir adımlar, en yenisi sonda (en fazla `HISTORY_LIMIT`).
+    // [OGREN] `VecDeque`: iki ucundan da ucuzca (O(1)) ekleyip çıkarılabilen halka tampon (ring
+    // buffer). Geri alma sondan çıkarır (`pop_back`), sınır aşılınca en eski baştan atılır
+    // (`pop_front`). `Vec`'te baştan çıkarmak bütün öğeleri kaydırır (O(n)).
+    pub history: VecDeque<HistoryEntry>,
+    /// Arka planda bir yazma (kayıt ya da geri alma) sürüyor mu? Sürerken yenisi başlamaz.
+    pub writing: bool,
+    /// Gösterilen bildirim.
+    pub notice: Option<Notice>,
 }
 
 impl State {
     /// Başlangıç durumu ve ilk yan etki: en yeni ayı yükle.
-    pub fn new(today: NaiveDate) -> (State, Effect) {
+    pub fn new(today: NaiveDate, rules: Rules) -> (State, Effect) {
         let state = State {
             screen: Screen::Summary,
             data: Data::Loading,
             today,
             table: TableState::default(),
+            rules,
+            inbox: InboxState::default(),
+            history: VecDeque::new(),
+            writing: false,
+            notice: None,
         };
         (state, Effect::Load(None))
     }
@@ -317,39 +449,210 @@ impl State {
             }
             Message::SelectNext => self.step_selection(true),
             Message::SelectPrevious => self.step_selection(false),
-            Message::ToggleDetail => {
-                if !self.on_transactions() {
-                    return Effect::None;
-                }
-                if self.table.selected.is_some() {
-                    self.table.detail_open = !self.table.detail_open;
-                    return Effect::None;
-                }
-                // Seçim yokken Enter: ilk satırı seç ve aç.
-                let effect = self.step_selection(true);
-                self.table.detail_open = self.table.selected.is_some();
-                effect
-            }
-            Message::Escape => {
-                if !self.on_transactions() {
-                    return Effect::None;
-                }
-                if !self.table.query.search.is_empty() {
-                    self.table.query.search.clear();
-                    return self.after_query_change();
-                }
-                self.table.detail_open = false;
-                Effect::None
-            }
+            Message::ToggleDetail => self.toggle_detail(),
+            Message::Escape => match self.screen {
+                Screen::Uncategorized => self.update_inbox(InboxMessage::Cancel),
+                _ => self.escape_table(),
+            },
             Message::FocusSearch => {
                 self.screen = Screen::Transactions;
-                Effect::FocusSearch
+                Effect::Focus(FocusTarget::Search)
             }
             Message::TableScrolled(viewport) => {
                 self.table.viewport = viewport;
                 Effect::None
             }
+            Message::Digit(number) => {
+                if self.screen == Screen::Uncategorized && self.snapshot().is_some() {
+                    // `1`–`8` kategori, `9` yeni kategori.
+                    return match number {
+                        1..=inbox::MAX_OPTIONS => {
+                            self.update_inbox(InboxMessage::ChooseOption(number - 1))
+                        }
+                        9 => self.update_inbox(InboxMessage::StartNewCategory),
+                        _ => Effect::None,
+                    };
+                }
+                match Screen::from_number(number) {
+                    Some(screen) => self.update(Message::Navigate(screen)),
+                    None => Effect::None,
+                }
+            }
+            Message::Enter => match self.screen {
+                Screen::Uncategorized => self.update_inbox(InboxMessage::Save),
+                _ => self.toggle_detail(),
+            },
+            Message::Inbox(message) => self.update_inbox(message),
+            Message::Saved(Ok(saved)) => self.saved(saved),
+            Message::Saved(Err(error)) => {
+                self.writing = false;
+                self.notice = Some(Notice {
+                    text: format!("Kaydedilemedi: {error}"),
+                    error: true,
+                    undoable: false,
+                });
+                Effect::None
+            }
+            Message::Undo => self.undo(),
+            Message::Undone(Ok(reverted)) => {
+                self.writing = false;
+                if let Some(rules) = reverted.rules {
+                    self.rules = rules;
+                }
+                let ids: Vec<u32> = reverted.step.assigned_ids().collect();
+                inbox::record_undone(&mut self.inbox, &ids);
+                self.notice = Some(Notice {
+                    text: "Son adım geri alındı.".to_string(),
+                    error: false,
+                    undoable: !self.history.is_empty(),
+                });
+                self.reload()
+            }
+            Message::Undone(Err(error)) => {
+                self.writing = false;
+                // [TASARIM] Başarısız geri almanın adımı geçmişe DÖNMEZ: hata çoğunlukla kalıcıdır
+                // (kural dosyası elle değiştirilmiş) ve tekrar denemek aynı hatayı verir. ADR 0023.
+                self.notice = Some(Notice {
+                    text: format!("Geri alınamadı: {error}"),
+                    error: true,
+                    undoable: false,
+                });
+                Effect::None
+            }
+            Message::DismissNotice => {
+                self.notice = None;
+                Effect::None
+            }
         }
+    }
+
+    /// Kategorisiz kutusu mesajı: yalnızca o ekrandayken ve veri hazırken.
+    fn update_inbox(&mut self, message: InboxMessage) -> Effect {
+        if self.screen != Screen::Uncategorized || self.writing {
+            return Effect::None;
+        }
+        // [OGREN] `self.snapshot()` burada KULLANILAMAZ: metot `self`'in tamamını ödünç alır ve
+        // aynı anda `&mut self.inbox` istenince E0502 çıkar (M15'teki E0506'nın kardeşi). Alanlara
+        // tek tek ulaşınca (`&self.data`, `&mut self.inbox`, `&self.rules`) derleyici onların AYRI
+        // olduğunu görür. `snapshot_of` bu yüzden `&Data` alan serbest bir fonksiyon.
+        let Some(snapshot) = snapshot_of(&self.data) else {
+            return Effect::None;
+        };
+        match inbox::update(&mut self.inbox, message, &snapshot.inbox, &self.rules) {
+            Outcome::Nothing => Effect::None,
+            Outcome::FocusNewCategory => Effect::Focus(FocusTarget::NewCategory),
+            Outcome::FocusPattern => Effect::Focus(FocusTarget::Pattern),
+            Outcome::Save(classification) => {
+                self.writing = true;
+                self.notice = None;
+                Effect::Classify(classification)
+            }
+        }
+    }
+
+    /// Kayıt başarılı: kurallar, kutu, geçmiş ve bildirim güncellenir; veri yeniden yüklenir.
+    fn saved(&mut self, saved: Saved) -> Effect {
+        self.writing = false;
+        let has_rule = saved.classification.rule.is_some();
+        if let Some(rules) = saved.rules {
+            self.rules = rules;
+        }
+
+        let assignment = &saved.classification.assignment;
+        let description = snapshot_of(&self.data)
+            .and_then(|s| s.inbox.pending.iter().find(|t| t.id == assignment.id))
+            .map_or_else(String::new, |t| t.description.clone());
+        let mut label = format!("“{description}” → {}", assignment.category);
+        if has_rule {
+            label.push_str(&format!(" · kural eklendi, {} işlem daha", saved.by_rule));
+        }
+
+        if let Some(snapshot) = snapshot_of(&self.data) {
+            let by_rule = has_rule.then_some(saved.by_rule);
+            inbox::record_saved(
+                &mut self.inbox,
+                &snapshot.inbox,
+                &saved.classification,
+                by_rule,
+            );
+        }
+
+        self.notice = Some(Notice {
+            text: label.clone(),
+            error: false,
+            undoable: true,
+        });
+        self.history.push_back(HistoryEntry {
+            step: saved.step,
+            label,
+        });
+        if self.history.len() > HISTORY_LIMIT {
+            self.history.pop_front();
+        }
+        self.reload()
+    }
+
+    /// `Ctrl+Z`: geçmişin son adımını arka planda geri al.
+    fn undo(&mut self) -> Effect {
+        if self.writing {
+            return Effect::None;
+        }
+        match self.history.pop_back() {
+            Some(entry) => {
+                self.writing = true;
+                Effect::Undo(entry.step)
+            }
+            None => {
+                self.notice = Some(Notice {
+                    text: "Geri alınacak bir adım yok.".to_string(),
+                    error: false,
+                    undoable: false,
+                });
+                Effect::None
+            }
+        }
+    }
+
+    /// Gösterilen ayı yeniden yükle (yazmadan sonra).
+    fn reload(&mut self) -> Effect {
+        match &mut self.data {
+            Data::Ready {
+                snapshot,
+                reloading,
+            } => {
+                *reloading = true;
+                Effect::Load(Some(snapshot.month))
+            }
+            _ => Effect::Load(None),
+        }
+    }
+
+    fn toggle_detail(&mut self) -> Effect {
+        {
+            if !self.on_transactions() {
+                return Effect::None;
+            }
+            if self.table.selected.is_some() {
+                self.table.detail_open = !self.table.detail_open;
+                return Effect::None;
+            }
+            // Seçim yokken Enter: ilk satırı seç ve aç.
+            let effect = self.step_selection(true);
+            self.table.detail_open = self.table.selected.is_some();
+            effect
+        }
+    }
+
+    fn escape_table(&mut self) -> Effect {
+        if !self.on_transactions() {
+            return Effect::None;
+        }
+        if !self.table.query.search.is_empty() {
+            self.table.query.search.clear();
+            return self.after_query_change();
+        }
+        self.table.detail_open = false;
+        Effect::None
     }
 
     fn on_transactions(&self) -> bool {
@@ -424,6 +727,14 @@ impl State {
     }
 }
 
+/// Hazır veri varsa ona erişim (`State::snapshot`'ın alan düzeyindeki hâli, bkz. `update_inbox`).
+fn snapshot_of(data: &Data) -> Option<&Snapshot> {
+    match data {
+        Data::Ready { snapshot, .. } => Some(snapshot.as_ref()),
+        _ => None,
+    }
+}
+
 /// Verinin ve sorgunun verdiği satırlar. Alanları ayrı ayrı aldığı için çağıran, aynı anda
 /// `State`'in başka alanlarına yazabilir (bkz. `step_selection`).
 fn rows_of<'a>(data: &'a Data, query: &TableQuery) -> Vec<&'a Transaction> {
@@ -455,6 +766,7 @@ mod tests {
 
     use crate::chart::SpendingSeries;
     use crate::data::Uncategorized;
+    use crate::inbox::InboxData;
     use crate::table::{Sort, TableData};
     use cuzdan_core::category::Category;
 
@@ -475,6 +787,7 @@ mod tests {
             budget: Vec::new(),
             spending: SpendingSeries::build(month(shown), today(), &[]),
             table: TableData::default(),
+            inbox: InboxData::default(),
             month_uncategorized: Uncategorized::default(),
             all_uncategorized: 0,
             transaction_count: 1,
@@ -482,7 +795,7 @@ mod tests {
     }
 
     fn ready(shown: &str, earliest: &str, latest: &str) -> State {
-        let (mut state, _) = State::new(today());
+        let (mut state, _) = State::new(today(), Rules::default());
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot(
             shown, earliest, latest,
         ))))));
@@ -491,7 +804,7 @@ mod tests {
 
     #[test]
     fn starts_loading_the_latest_month_on_the_summary() {
-        let (state, effect) = State::new(today());
+        let (state, effect) = State::new(today(), Rules::default());
         assert_eq!(state.screen, Screen::Summary);
         assert_eq!(state.data, Data::Loading);
         assert_eq!(effect, Effect::Load(None));
@@ -499,7 +812,7 @@ mod tests {
 
     #[test]
     fn empty_database_shows_first_run() {
-        let (mut state, _) = State::new(today());
+        let (mut state, _) = State::new(today(), Rules::default());
         let effect = state.update(Message::Loaded(Ok(Loaded::Empty)));
         assert_eq!(state.data, Data::Empty);
         assert_eq!(effect, Effect::None);
@@ -539,14 +852,14 @@ mod tests {
 
     #[test]
     fn month_keys_do_nothing_before_data_arrives() {
-        let (mut state, _) = State::new(today());
+        let (mut state, _) = State::new(today(), Rules::default());
         assert_eq!(state.update(Message::NextMonth), Effect::None);
         assert_eq!(state.data, Data::Loading);
     }
 
     #[test]
     fn failure_is_shown_and_retry_reloads() {
-        let (mut state, _) = State::new(today());
+        let (mut state, _) = State::new(today(), Rules::default());
         state.update(Message::Loaded(Err("veritabanı kilitli".to_string())));
         assert_eq!(state.data, Data::Failed("veritabanı kilitli".to_string()));
 
@@ -574,7 +887,7 @@ mod tests {
             tx(2, 5, "KAFE MOLA", -8_000),
             tx(3, 9, "MİGROS JET", -2_000),
         ]);
-        let (mut state, _) = State::new(today());
+        let (mut state, _) = State::new(today(), Rules::default());
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
         state.update(Message::Navigate(Screen::Transactions));
         state
@@ -676,7 +989,10 @@ mod tests {
     #[test]
     fn slash_opens_transactions_and_focuses_the_search() {
         let mut state = ready("2026-12", "2026-12", "2026-12");
-        assert_eq!(state.update(Message::FocusSearch), Effect::FocusSearch);
+        assert_eq!(
+            state.update(Message::FocusSearch),
+            Effect::Focus(FocusTarget::Search)
+        );
         assert_eq!(state.screen, Screen::Transactions);
     }
 
@@ -724,6 +1040,193 @@ mod tests {
         let november = snapshot("2026-11", "2026-11", "2026-12");
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(november)))));
         assert_eq!(state.table.selected, None);
+    }
+
+    // --- Kategorisiz kutusu ve geri alma ---
+
+    fn uncategorized(id: u32, description: &str) -> Transaction {
+        Transaction::new(
+            id,
+            NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            description.to_string(),
+            Money::from_kurus(-1_000),
+            None,
+        )
+    }
+
+    /// Kategorisiz ekranında; iki kategorisiz (TAKSİ 1 ve 2), kurallarda "Market" var.
+    fn on_inbox() -> State {
+        let mut snapshot = snapshot("2026-12", "2026-12", "2026-12");
+        snapshot.inbox = InboxData::build(&[
+            uncategorized(1, "TAKSİ DURAĞI"),
+            uncategorized(2, "TAKSİ 34"),
+        ]);
+        let rules =
+            RuleSet::from_toml_str("[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n")
+                .unwrap();
+        let (mut state, _) = State::new(today(), Rules::new(rules));
+        state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
+        state.update(Message::Navigate(Screen::Uncategorized));
+        state
+    }
+
+    fn save(state: &mut State) -> Classification {
+        match state.update(Message::Enter) {
+            Effect::Classify(classification) => classification,
+            other => panic!("kayıt bekleniyordu: {other:?}"),
+        }
+    }
+
+    fn saved(classification: Classification, step: Step) -> Message {
+        Message::Saved(Ok(Saved {
+            classification,
+            step,
+            rules: Some(Rules::default()),
+            by_rule: 1,
+        }))
+    }
+
+    #[test]
+    fn digits_pick_categories_on_the_inbox_and_screens_elsewhere() {
+        let mut state = on_inbox();
+        state.update(Message::Digit(1));
+        assert_eq!(state.screen, Screen::Uncategorized, "ekran değişmedi");
+        assert_eq!(
+            state.inbox.choice.as_ref().unwrap().category.name(),
+            "Market"
+        );
+
+        state.update(Message::Navigate(Screen::Summary));
+        state.update(Message::Digit(2));
+        assert_eq!(state.screen, Screen::Transactions);
+    }
+
+    #[test]
+    fn nine_opens_the_new_category_box_and_focuses_it() {
+        let mut state = on_inbox();
+        assert_eq!(
+            state.update(Message::Digit(9)),
+            Effect::Focus(FocusTarget::NewCategory)
+        );
+        assert_eq!(state.inbox.new_category.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn inbox_messages_are_ignored_on_other_screens() {
+        let mut state = on_inbox();
+        state.update(Message::Navigate(Screen::Summary));
+        state.update(Message::Inbox(InboxMessage::Skip));
+        assert!(state.inbox.skipped.is_empty());
+    }
+
+    #[test]
+    fn saving_blocks_further_writes_until_the_result_arrives() {
+        let mut state = on_inbox();
+        state.update(Message::Digit(1));
+        let classification = save(&mut state);
+        assert_eq!(classification.assignment.id, 2, "en yeni üstte");
+        assert!(state.writing);
+        assert_eq!(
+            state.update(Message::Enter),
+            Effect::None,
+            "ikinci Enter yok sayılır"
+        );
+        assert_eq!(state.update(Message::Undo), Effect::None);
+    }
+
+    #[test]
+    fn a_successful_save_records_history_swaps_rules_and_reloads() {
+        let mut state = on_inbox();
+        let old_rules = state.rules.clone();
+        state.update(Message::Digit(1));
+        let classification = save(&mut state);
+
+        let effect = state.update(saved(classification, Step::default()));
+        assert_eq!(effect, Effect::Load(Some(month("2026-12"))));
+        assert!(!state.writing);
+        assert_ne!(state.rules, old_rules, "yeni kural kümesi");
+        assert_eq!(state.history.len(), 1);
+        assert!(
+            state.history[0]
+                .label
+                .starts_with("“TAKSİ 34” → Market · kural eklendi")
+        );
+        assert!(state.notice.as_ref().unwrap().undoable);
+        assert_eq!(state.inbox.done.len(), 1);
+        // Kaydedilen (2) ve kuralın yakaladığı (1) sıradan çıktı: kutu boş.
+        assert!(inbox::current(&state.snapshot().unwrap().inbox, &state.inbox).is_none());
+    }
+
+    #[test]
+    fn undo_sends_the_last_step_and_puts_its_transactions_back() {
+        let mut state = on_inbox();
+        state.update(Message::Digit(1));
+        let classification = save(&mut state);
+        let step = Step {
+            commands: vec![
+                crate::edit::Command::Assign {
+                    id: 2,
+                    previous: None,
+                },
+                crate::edit::Command::Assign {
+                    id: 1,
+                    previous: None,
+                },
+            ],
+        };
+        state.update(saved(classification, step.clone()));
+
+        assert_eq!(state.update(Message::Undo), Effect::Undo(step.clone()));
+        assert!(state.history.is_empty());
+        state.update(Message::Undone(Ok(Reverted { step, rules: None })));
+        assert!(!state.writing);
+        assert!(state.inbox.done.is_empty());
+        let current = inbox::current(&state.snapshot().unwrap().inbox, &state.inbox);
+        assert_eq!(current.map(|t| t.id), Some(2));
+    }
+
+    #[test]
+    fn undo_with_empty_history_only_says_so() {
+        let mut state = on_inbox();
+        assert_eq!(state.update(Message::Undo), Effect::None);
+        assert!(
+            state
+                .notice
+                .as_ref()
+                .unwrap()
+                .text
+                .contains("Geri alınacak")
+        );
+    }
+
+    #[test]
+    fn failed_writes_show_an_error_and_unlock() {
+        let mut state = on_inbox();
+        state.update(Message::Digit(1));
+        save(&mut state);
+        state.update(Message::Saved(Err("disk dolu".into())));
+        assert!(!state.writing);
+        let notice = state.notice.as_ref().unwrap();
+        assert!(notice.error && notice.text.contains("disk dolu"));
+        assert!(state.history.is_empty());
+    }
+
+    #[test]
+    fn history_keeps_only_the_last_twenty_steps() {
+        let mut state = on_inbox();
+        for _ in 0..HISTORY_LIMIT + 5 {
+            state.writing = true;
+            let classification = Classification {
+                assignment: crate::edit::Assignment {
+                    id: 1,
+                    category: Category::new("Market").unwrap(),
+                },
+                previous: None,
+                rule: None,
+            };
+            state.update(saved(classification, Step::default()));
+        }
+        assert_eq!(state.history.len(), HISTORY_LIMIT);
     }
 
     #[test]

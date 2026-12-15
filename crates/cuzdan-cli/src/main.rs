@@ -476,6 +476,7 @@ fn run_gui(db_path: &Path, budget_path: &Path, rules_path: &Path) -> Result<()> 
     let config = cuzdan_gui::GuiConfig {
         budget: load_budget_or_default(budget_path)?,
         rules: load_rules_or_default(rules_path)?,
+        rules_path: rules_path.to_path_buf(),
         // Yalnızca dosya adı (`cuzdan.db`); yolun dosya adı yoksa (ör. `..`) tam yol.
         database_label: db_path.file_name().map_or_else(
             || db_path.display().to_string(),

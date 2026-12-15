@@ -16,6 +16,7 @@ use cuzdan_core::repository::TransactionRepository;
 use cuzdan_core::transaction::Transaction;
 
 use crate::chart::SpendingSeries;
+use crate::inbox::InboxData;
 use crate::table::TableData;
 
 /// Bir ay için ekranda gösterilecek her şey. Yüklendikten sonra değişmez (yalnızca okunur).
@@ -39,6 +40,8 @@ pub struct Snapshot {
     pub spending: SpendingSeries,
     /// İşlemler tablosunun verisi: bu ayın işlemleri ve arama anahtarları (arka planda kurulur).
     pub table: TableData,
+    /// Kategorisiz kutusunun verisi: BÜTÜN aylardaki kategorisizler ve kategori kullanımı.
+    pub inbox: InboxData,
     /// Bu aydaki kategorisiz işlem sayısı ve toplamı.
     pub month_uncategorized: Uncategorized,
     /// Bütün aylardaki kategorisiz işlem sayısı (kenar çubuğundaki rozet).
@@ -130,6 +133,7 @@ pub fn load<R: TransactionRepository>(
         });
     let all_uncategorized = transactions.iter().filter(|t| t.category.is_none()).count();
     let spending = SpendingSeries::build(month, today, &transactions);
+    let inbox = InboxData::build(&transactions);
     let transaction_count = transactions.len();
 
     // [OGREN] SON KULLANIMDAN SONRA TAŞIMA (move): yukarıdaki her hesap `transactions`'ı ödünç
@@ -151,6 +155,7 @@ pub fn load<R: TransactionRepository>(
         budget: budget_statuses,
         spending,
         table: TableData::new(month_transactions),
+        inbox,
         month_uncategorized,
         all_uncategorized,
         transaction_count,
