@@ -5,6 +5,7 @@
 //! nasıl çizileceğini bilir; görünüm (`view`) ikisini birleştirip yerleşime koyar.
 
 use iced::widget::canvas::{self, Cache, Frame, Geometry, LineDash, Path, Stroke, Text};
+use iced::widget::text::Alignment as TextAlignment;
 use iced::{Alignment, Color, Pixels, Point, Rectangle, Renderer, Size, Theme, alignment, mouse};
 
 use cuzdan_core::money::Money;
@@ -137,25 +138,29 @@ impl SpendingLine<'_> {
         // `&self` üzerinden ödünç alınmış bir etiket. Buradaki `clone` ödünç alma hatasını
         // susturmak için değil: iced metni kendi geometrisine TAŞIR ve saklar. Bu kod yalnızca
         // önbellek boşken çalıştığı için kopya her karede değil, veri ya da boyut değişince olur.
-        frame.fill_text(Text {
-            content: self.current_label.clone(),
-            position: Point::new(
-                if near_right {
-                    current_end.x - 8.0
+        paint_label(
+            frame,
+            self.palette.background,
+            Text {
+                content: self.current_label.clone(),
+                position: Point::new(
+                    if near_right {
+                        current_end.x - 8.0
+                    } else {
+                        current_end.x + 8.0
+                    },
+                    current_end.y - 6.0,
+                ),
+                align_x: if near_right {
+                    Alignment::End.into()
                 } else {
-                    current_end.x + 8.0
+                    Alignment::Start.into()
                 },
-                current_end.y - 6.0,
-            ),
-            align_x: if near_right {
-                Alignment::End.into()
-            } else {
-                Alignment::Start.into()
+                align_y: alignment::Vertical::Bottom,
+                color: self.palette.ink,
+                ..label_text()
             },
-            align_y: alignment::Vertical::Bottom,
-            color: self.palette.ink,
-            ..label_text()
-        });
+        );
 
         if has_previous {
             let previous_end = plot.end_point(series, &series.previous);
@@ -167,14 +172,18 @@ impl SpendingLine<'_> {
             } else {
                 (previous_end.y - 6.0, alignment::Vertical::Bottom)
             };
-            frame.fill_text(Text {
-                content: self.previous_label.clone(),
-                position: Point::new(previous_end.x, y),
-                align_x: Alignment::End.into(),
-                align_y,
-                color: self.palette.tertiary,
-                ..label_text()
-            });
+            paint_label(
+                frame,
+                self.palette.background,
+                Text {
+                    content: self.previous_label.clone(),
+                    position: Point::new(previous_end.x, y),
+                    align_x: Alignment::End.into(),
+                    align_y,
+                    color: self.palette.tertiary,
+                    ..label_text()
+                },
+            );
         }
     }
 
@@ -205,6 +214,35 @@ impl SpendingLine<'_> {
             });
         }
     }
+}
+
+/// IBM Plex Mono'da bir karakterin genişliği, yazı boyunun oranı olarak (600/1000 em).
+const MONO_ADVANCE: f32 = 0.6;
+
+/// Etiketi arkasına zemin renginde bir dolgu koyarak yazar: altından geçen çizgi yazıyı bölmesin.
+fn paint_label(frame: &mut Frame, background: Color, label: Text) {
+    // [OGREN] Eş genişlikli (monospace) yazı tipinde her karakter aynı genişliktedir; metni
+    // ölçmeden kutusunu hesaplayabiliyoruz: karakter sayısı × karakter genişliği. Karakter
+    // sayısı `chars().count()`'tur, `len()` değil: `len()` BAYT sayar ve "Kasım"daki `ı` iki
+    // bayttır. Sayıyı `f32`'ye `u16` üzerinden çeviriyoruz (bkz. `chart::Fraction`, kayıpsız
+    // dönüşüm); 65.535 karakterden uzun bir etiket zaten olmaz.
+    let characters = u16::try_from(label.content.chars().count()).map_or(0.0, f32::from);
+    let padding = 4.0;
+    let width = characters * MONO_ADVANCE * label.size.0 + 2.0 * padding;
+    let height = label.size.0 * 1.4;
+
+    let left = match label.align_x {
+        TextAlignment::Center => label.position.x - width / 2.0,
+        TextAlignment::Right => label.position.x - width + padding,
+        _ => label.position.x - padding,
+    };
+    let top = match label.align_y {
+        alignment::Vertical::Top => label.position.y,
+        alignment::Vertical::Center => label.position.y - height / 2.0,
+        alignment::Vertical::Bottom => label.position.y - height,
+    };
+    frame.fill_rectangle(Point::new(left, top), Size::new(width, height), background);
+    frame.fill_text(label);
 }
 
 /// Grafik yazılarının ortak ayarları; her yazı yalnızca farklı olanı değiştirir.

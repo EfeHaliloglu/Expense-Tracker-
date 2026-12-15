@@ -438,11 +438,14 @@ fn figures<'a>(snapshot: &Snapshot, palette: Palette) -> Element<'a, Message> {
     } else {
         palette.income
     };
+    // Gelir sıfırken oran tanımsızdır (`None`); bu, "gider geliri aştı" demek DEĞİLDİR
+    // (ör. hiç işlem olmayan bir ay). O durum ayrı yazılır.
     let net_note = match Percent::ratio(net, report.total_income) {
         Some(share) if !net.is_negative() => {
             format!("Gelirin {}'i duruyor", format::percent(share))
         }
-        _ => "Gider geliri aştı".to_string(),
+        None => "Bu ay gelir yok".to_string(),
+        Some(_) => "Gider geliri aştı".to_string(),
     };
 
     let uncategorized = snapshot.month_uncategorized;
@@ -790,20 +793,15 @@ fn budget_row<'a>(
     let spent = format::amount(status.spent, Sign::None, false);
     let limit = format::amount(status.limit, Sign::None, true);
 
+    // Sıra: ad ve durum (en önemli bilgi) üstte, gösterge ortada, tutarlar altta. Tutarlar adın
+    // yanında dururken dar pencerede iki satıra bölünüyordu (M14 ekran denemesi).
     column![
         row![
             text(status.category.name())
                 .font(theme::SANS_MEDIUM)
                 .size(size::BODY)
-                .color(palette.ink),
-            text(format!(
-                "{}{} / {}{}",
-                spent.main, spent.cents, limit.main, limit.cents
-            ))
-            .font(theme::MONO)
-            .size(size::SMALL)
-            .color(palette.secondary)
-            .width(Length::Fill),
+                .color(palette.ink)
+                .width(Length::Fill),
             container(text(label).font(theme::SANS_MEDIUM).size(size::SMALL))
                 .padding(Padding::from([1.0, 6.0]))
                 .style(theme::badge(fg, bg)),
@@ -819,6 +817,13 @@ fn budget_row<'a>(
         })
         .width(Length::Fill)
         .height(14),
+        text(format!(
+            "{}{} / {}{}",
+            spent.main, spent.cents, limit.main, limit.cents
+        ))
+        .font(theme::MONO)
+        .size(size::SMALL)
+        .color(palette.secondary),
     ]
     .spacing(space::XS)
     .padding(Padding::from([space::S, 0.0]))
