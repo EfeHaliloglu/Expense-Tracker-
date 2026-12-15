@@ -29,8 +29,12 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
 - **Bütçe:** limitli kategoriler, en riskli üstte. Göstergede siyah dikey çizgi = ayın geçen kısmı.
 - **Durumlar:** Boş veritabanı → İlk açılış ekranı. Seçili ayda işlem yok → "Aralık 2026'da işlem
   yok" ve önceki aya geçme bağlantısı. Yükleniyor → özet şeridinde `—`, grafik yerinde ince çizgi.
-- **Veri:** `MonthlyReport` (M05), `Budget::evaluate`, günlük birikimli toplam için yeni saf
-  fonksiyon (`ChartModel`, M14).
+- **Veri:** `MonthlyReport` (M05), `Budget::evaluate`, günlük birikimli toplam için
+  `chart::SpendingSeries` (M14).
+- **M14'te uygulanırken netleşenler:** Bütçe satırında sıra ad + durum, gösterge, "harcanan / limit"
+  (tutarlar adın yanında dar pencerede bölünüyordu). Kategori dökümünde raporun "Diğer" satırı
+  "Kategorisiz" adıyla, gri ve kesikli çizilir. Seçili ayda işlem yoksa başlık "Ekim 2026: bu ayda
+  işlem yok." (yılın okunuşuna bağlı `'da/'te` ekinden kaçınmak için eksiz).
 
 ## 2. İşlemler (M15)
 

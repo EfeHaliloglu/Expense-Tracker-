@@ -43,17 +43,18 @@ Token adları Türkçe; koddaki karşılıkları İngilizce (CLAUDE.md, dil kura
 | `cizgi` | `rule` | `uyari` / `uyari_zemin` | `warning` / `warning_background` |
 | `ince` | `hairline` | `asim` / `asim_zemin` | `danger` / `danger_background` |
 | `murekkep` | `ink` | `ikincil` | `secondary` |
-| `ucuncul` | `tertiary` | `uyari_dolgu` | (M14, göstergelerle) |
+| `ucuncul` | `tertiary` | `uyari_dolgu` | `warning_fill` |
 
 Yazı boyutları `theme::size` (`baslik_xl` → `TITLE_XL`, `rakam_l` → `FIGURE_L`, `ekran` →
 `SCREEN`, `vurgulu` → `EMPHASIS`, `govde` → `BODY`, `ikincil` → `SMALL`, `etiket` → `LABEL`),
-boşluklar `theme::space`, köşeler `theme::radius` modülünde. Kategori paleti M14'te eklenecek.
+boşluklar `theme::space`, köşeler `theme::radius` modülünde. Kategori paleti `Palette::categories`
+ve `Palette::uncategorized` alanlarında; bir kategorinin rengini `theme::category_color` verir.
 
 ### Kategori paleti
 
 Sekiz renk, zemine karşı en az 3:1. Yan yana gelen renkler açıklıkta da ayrışır, yalnızca tonda
-değil; mavi/turuncu çifti kırmızı/yeşilden önce gelir (renk körlüğü). Yeni bir kategori sıradaki
-rengi alır, sekizden sonra başa döner. Renk her zaman kategori adıyla birlikte görünür.
+değil; mavi/turuncu çifti kırmızı/yeşilden önce gelir (renk körlüğü). Tabloda olmayan bir kategori,
+adından hesaplanan sabit bir sırayla paletten renk alır (M14): aynı ad her ay aynı rengi alır. Renk her zaman kategori adıyla birlikte görünür.
 
 | Kategori | Açık | Koyu | Açıkta kontrast |
 |---|---|---|---|

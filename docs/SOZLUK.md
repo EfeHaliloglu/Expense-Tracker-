@@ -156,3 +156,12 @@
 | sıfır boyutlu tip | zero-sized type (ZST) | Bellekte yer kaplamayan tip; yakalama yapmayan closure ve fonksiyon öğeleri böyledir | M13 |
 | kilit zehirlenmesi | lock poisoning | Kilidi tutan iş parçacığı panik ederse `Mutex`'in sonraki `lock`'larda `Err` döndürmesi | M13 |
 | monomorfizasyon sonrası hata | post-monomorphization error | Generic kod yalnızca somut bir tiple derlenince ortaya çıkan derleme hatası (ör. `const` blok denetimi) | M13 |
+| tuval | canvas (`iced::widget::canvas`) | Üzerine yol, dikdörtgen ve yazı çizilen serbest çizim alanı; çizimi bir `canvas::Program` yapar | M14 |
+| ilişkili tip | associated type (`type State`) | Trait'in, uygulayan tipe seçtirdiği tip; `Iterator::Item` gibi | M14 |
+| geometri önbelleği | geometry cache (`canvas::Cache`) | Çizilen şekilleri saklayıp boyut ya da veri değişmedikçe yeniden çizmemek | M14 |
+| birikimli toplam | cumulative sum / prefix sum | Her noktada o noktaya kadarki değerlerin toplamı; `Iterator::scan` ile | M14 |
+| kayıpsız dönüşüm | lossless conversion (`From`) | Her değeri tam karşılayan tip dönüşümü; `u16 → f32` kayıpsız, `i64 → f32` değil | M14 |
+| anlamlı kısım | mantissa / significand | Kayan noktalı sayının basamaklarını tutan kısmı; `f32`'de 24 bit, ~7 ondalık basamak | M14 |
+| ömür parametreli yapı | struct with a lifetime (`Foo<'a>`) | Başka bir veriden ödünç alan alan taşıyan yapı; o veriden uzun yaşayamaz | M14 |
+| doğrudan etiketleme | direct labeling | Açıklama kutusu yerine değeri ya da adı çizginin/çubuğun yanına yazmak | M14 |
+| sarmalı aritmetik | wrapping arithmetic (`wrapping_add`) | Taşınca başa saran işlem; Rust'ta `+` debug derlemede taşınca panik eder | M14 |

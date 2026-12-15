@@ -366,3 +366,30 @@ flowchart LR
 
 - Arayüz iş parçacığı hiçbir zaman veritabanını beklemez; yükleme sürerken eski ay ekranda kalır.
 - `cargo tree -p cuzdan-gui` içinde `rusqlite` yoktur.
+
+## M14: Özet grafikleri
+
+Grafiklerin hesabı ile çizimi iki ayrı modülde. Aralarındaki tek köprü `chart::Fraction`
+(0–1 arası tamsayı oran). Para hiçbir zaman `f32` olmuyor, yalnızca oranlar oluyor. Gerekçe: ADR 0020.
+
+```mermaid
+flowchart LR
+    subgraph GUI["cuzdan-gui"]
+        DATA["data: load"] -->|"SpendingSeries::build<br/>(bir kez)"| SNAP["Snapshot<br/>report, budget, spending"]
+        SNAP --> VIEW["view: summary"]
+        VIEW -->|"category_bars,<br/>budget_gauges (her çizimde)"| CHART["chart (saf)<br/>Fraction, SpendingSeries"]
+        VIEW -->|"canvas(...)"| PLOT["plot<br/>SpendingLine, Bar, Gauge<br/>impl canvas::Program"]
+        PLOT -->|"oran × piksel"| CHART
+        APP["app: App"] -->|"&Caches"| VIEW
+        APP -->|"Message::Loaded → clear()"| CACHE["plot::Caches<br/>canvas::Cache"]
+        PLOT --> CACHE
+    end
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `chart` | oranlar (`Fraction`), birikimli seri, çubuk ve gösterge oranları | hayır |
+| `plot` | `canvas::Program` uygulamaları, grafik önbelleği | evet |
+
+- `State` hâlâ saf ve karşılaştırılabilir; önbellek `App`'te.
+- Çekirdeğe eklenen tek şey `Category::is_other`.
