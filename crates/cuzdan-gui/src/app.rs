@@ -15,6 +15,7 @@ use iced::{Size, Subscription, Task, Theme, window};
 use thiserror::Error;
 
 use crate::data::{self, Loaded};
+use crate::plot::Caches;
 use crate::state::{Effect, Message, Screen, State};
 use crate::{theme, view};
 
@@ -49,6 +50,8 @@ struct App<R> {
     state: State,
     repo: Arc<Mutex<R>>,
     config: Arc<GuiConfig>,
+    /// Grafik önbellekleri: saf durumun parçası değil, çizim ayrıntısı (bkz. `plot::Caches`).
+    caches: Caches,
 }
 
 impl<R> App<R>
@@ -61,18 +64,24 @@ where
             state,
             repo,
             config,
+            caches: Caches::default(),
         };
         let task = app.perform(effect);
         (app, task)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        // Yeni veri geldi: grafiklerin eski çizimi artık yanlış. Önbellek veriyi tanımadığı için
+        // (yalnızca boyuta bakar) onu boşaltmak kabuğun işi.
+        if matches!(message, Message::Loaded(_)) {
+            self.caches.clear();
+        }
         let effect = self.state.update(message);
         self.perform(effect)
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        view::view(&self.state, &self.config.database_label)
+        view::view(&self.state, &self.config.database_label, &self.caches)
     }
 
     // [OGREN] `Effect` → `Task`: `update` yalnızca NE yapılacağını söyler (`Effect::Load(ay)`),

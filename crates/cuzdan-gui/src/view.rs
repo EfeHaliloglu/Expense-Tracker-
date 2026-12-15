@@ -6,15 +6,20 @@
 
 use std::sync::LazyLock;
 
-use iced::widget::{Space, button, column, container, rich_text, row, scrollable, span, svg, text};
+use iced::widget::{
+    Space, button, canvas, column, container, rich_text, row, scrollable, span, svg, text,
+};
 use iced::{Alignment, Color, Element, Length, Padding, never};
 
 use cuzdan_core::budget::{BudgetLevel, BudgetStatus};
 use cuzdan_core::money::{Money, group_thousands};
 use cuzdan_core::percent::Percent;
+use cuzdan_core::report::MonthlyReport;
 
+use crate::chart::{self, Fraction};
 use crate::data::Snapshot;
 use crate::format::{self, AmountText, Sign};
+use crate::plot::{Bar, Caches, Gauge, SpendingLine};
 use crate::state::{Data, Message, Screen, State};
 use crate::theme::{self, Palette, size, space};
 
@@ -28,10 +33,14 @@ use crate::theme::{self, Palette, size, space};
 // çizimi çerçeve yapar. Fark: React'te tarif JS nesneleridir ve çöp toplayıcı ömürlerini yönetir;
 // burada derleyici, tarifin dayandığı verinin yaşadığını derleme zamanında kanıtlar.
 /// Bütün pencere: kenar çubuğu + üst çubuk + seçili ekran.
-pub fn view<'a>(state: &'a State, database_label: &'a str) -> Element<'a, Message> {
+pub fn view<'a>(
+    state: &'a State,
+    database_label: &'a str,
+    caches: &'a Caches,
+) -> Element<'a, Message> {
     let palette = theme::LIGHT;
 
-    let main = column![header(state, palette), body(state, palette)]
+    let main = column![header(state, palette), body(state, caches, palette)]
         .width(Length::Fill)
         .height(Length::Fill);
 
@@ -318,12 +327,15 @@ fn month_switcher<'a>(
 
 // --- Gövde --------------------------------------------------------------------------------------
 
-fn body(state: &State, palette: Palette) -> Element<'_, Message> {
-    let content: Element<'_, Message> = match (&state.data, state.screen) {
+fn body<'a>(state: &'a State, caches: &'a Caches, palette: Palette) -> Element<'a, Message> {
+    let content: Element<'a, Message> = match (&state.data, state.screen) {
+        (Data::Loading, Screen::Summary) => loading_summary(palette),
         (Data::Loading, _) => centered_note("Yükleniyor…", palette),
         (Data::Failed(error), _) => failure(error, palette),
         (Data::Empty, _) => first_run(palette),
-        (Data::Ready { snapshot, .. }, Screen::Summary) => summary(state, snapshot, palette),
+        (Data::Ready { snapshot, .. }, Screen::Summary) => {
+            summary(state, snapshot, caches, palette)
+        }
         (Data::Ready { .. }, screen) => placeholder(screen, palette),
     };
     scrollable(
@@ -340,38 +352,85 @@ fn body(state: &State, palette: Palette) -> Element<'_, Message> {
     .into()
 }
 
-fn summary<'a>(state: &State, snapshot: &'a Snapshot, palette: Palette) -> Element<'a, Message> {
+fn summary<'a>(
+    state: &State,
+    snapshot: &'a Snapshot,
+    caches: &'a Caches,
+    palette: Palette,
+) -> Element<'a, Message> {
+    if snapshot.report.transaction_count == 0 {
+        return column![
+            figures(snapshot, palette),
+            empty_month(state, snapshot, palette)
+        ]
+        .spacing(space::XXL)
+        .into();
+    }
+
     column![
-        figures(state, snapshot, palette),
+        figures(snapshot, palette),
+        spending(snapshot, caches, palette),
         row![
-            categories(snapshot, palette),
-            budget(&snapshot.budget, palette)
+            categories(&snapshot.report, palette),
+            budget(snapshot, palette)
         ]
         .spacing(40),
+        top_expenses(&snapshot.report, palette),
     ]
     .spacing(space::XXL)
     .into()
 }
 
-/// Özet şeridi: Gider, Gelir, Net, Kategorisiz. Üstte mürekkep, altta ince çizgi.
-fn figures<'a>(state: &State, snapshot: &Snapshot, palette: Palette) -> Element<'a, Message> {
-    let report = &snapshot.report;
-    let in_progress = snapshot.month.contains(state.today);
+/// Yükleniyor: silik özet şeridi ve grafiğin yerinde ince bir çizgi (EKRANLAR.md, Özet).
+/// Ekranın iskeleti baştan yerinde durur; veri gelince içi dolar, yerleşim zıplamaz.
+fn loading_summary<'a>(palette: Palette) -> Element<'a, Message> {
+    column![
+        column![
+            hline(palette.ink),
+            empty_strip(palette),
+            hline(palette.rule)
+        ],
+        Space::new().height(space::XXL + 160.0),
+        hline(palette.hairline),
+    ]
+    .into()
+}
 
-    // [TASARIM] Ay sürerken "geçen aya göre %" yanıltıcıdır: ayın 15'indeki harcama geçen ayın
-    // TAMAMIYLA kıyaslanır ve hep düşüş gibi görünür. Doğrusu geçen ayın aynı dönemiyle kıyas;
-    // o hesap M14'teki grafik modeliyle gelecek. O zamana kadar ay sürüyorsa yüzde gösterilmez.
-    let previous = format::amount(report.previous_total_expense, Sign::None, false);
-    let expense_note = if report.previous_total_expense == Money::ZERO {
-        "Geçen ay gider yok".to_string()
-    } else if in_progress {
-        format!("Geçen ayın tamamı {}{}", previous.main, previous.cents)
-    } else {
-        match format::change_label(report.expense_change) {
-            Some(change) => format!("Geçen ay {}{} · {change}", previous.main, previous.cents),
-            None => format!("Geçen ay {}{}", previous.main, previous.cents),
-        }
-    };
+/// Seçili ayda hiç işlem yok (ör. iki ekstre arasında boş kalmış bir ay).
+fn empty_month<'a>(state: &State, snapshot: &Snapshot, palette: Palette) -> Element<'a, Message> {
+    // [DIKKAT] "Aralık 2026'da" yazmak cazip ama Türkçede ek, yılın OKUNUŞUNA göre değişir:
+    // 2026'da, 2025'te, 2020'de. Bunu kurala dökmek yerine eksiz bir cümle kuruyoruz.
+    let title = format!(
+        "{}: bu ayda işlem yok.",
+        format::month_title(snapshot.month)
+    );
+    column![
+        text(title)
+            .font(theme::SANS_SEMIBOLD)
+            .size(size::EMPHASIS)
+            .color(palette.ink),
+        text("Bu ayın ekstresi henüz içe aktarılmamış olabilir.")
+            .size(size::BODY)
+            .color(palette.secondary),
+        row![
+            button(
+                text("‹ Önceki aya geç")
+                    .font(theme::SANS_MEDIUM)
+                    .size(size::BODY)
+            )
+            .padding(Padding::from([7.0, 14.0]))
+            .on_press_maybe(state.can_go_previous().then_some(Message::PreviousMonth))
+            .style(theme::secondary_button(palette)),
+        ],
+    ]
+    .spacing(space::M)
+    .into()
+}
+
+/// Özet şeridi: Gider, Gelir, Net, Kategorisiz. Üstte mürekkep, altta ince çizgi.
+fn figures<'a>(snapshot: &Snapshot, palette: Palette) -> Element<'a, Message> {
+    let report = &snapshot.report;
+    let expense_note = expense_comparison(snapshot);
 
     let net = report.total_income - report.total_expense;
     let net_color = if net.is_negative() {
@@ -460,6 +519,34 @@ fn figures<'a>(state: &State, snapshot: &Snapshot, palette: Palette) -> Element<
     column![hline(palette.ink), strip, hline(palette.rule)].into()
 }
 
+/// Gider kutusunun altındaki kıyas satırı.
+///
+/// [TASARIM] Ay sürerken "geçen aya göre %" yanıltıcıdır: ayın 15'indeki harcama geçen ayın
+/// TAMAMIYLA kıyaslanırsa hep düşüş gibi görünür. Bu yüzden ay sürüyorsa geçen ayın AYNI
+/// DÖNEMİYLE ("1–15 Kasım") kıyaslanır; bu tutar grafik modelinden gelir
+/// (`SpendingSeries::previous_same_period`). Ay bittiyse çekirdeğin tam ay kıyası kullanılır.
+fn expense_comparison(snapshot: &Snapshot) -> String {
+    let report = &snapshot.report;
+    let series = &snapshot.spending;
+
+    let (label, previous) = match (series.is_partial(), snapshot.month.previous()) {
+        (true, Some(previous_month)) => (
+            format::period(previous_month, series.elapsed_days()),
+            series.previous_same_period().unwrap_or(Money::ZERO),
+        ),
+        _ => ("Geçen ay".to_string(), report.previous_total_expense),
+    };
+
+    if previous == Money::ZERO {
+        return format!("{label}: gider yok");
+    }
+    let amount = format::amount(previous, Sign::None, false);
+    match format::change_label(Percent::change(previous, report.total_expense)) {
+        Some(change) => format!("{label}: {}{} · {change}", amount.main, amount.cents),
+        None => format!("{label}: {}{}", amount.main, amount.cents),
+    }
+}
+
 fn figure_cell<'a>(
     label: &'static str,
     value: Element<'a, Message>,
@@ -508,11 +595,7 @@ fn note<'a>(content: String, palette: Palette) -> Element<'a, Message> {
         .into()
 }
 
-fn section_title<'a>(
-    title: &'static str,
-    meta: &'static str,
-    palette: Palette,
-) -> Element<'a, Message> {
+fn section_title<'a>(title: &'static str, meta: String, palette: Palette) -> Element<'a, Message> {
     column![
         row![
             text(title)
@@ -528,35 +611,111 @@ fn section_title<'a>(
     .into()
 }
 
-/// Kategori dökümü. Çubuklar M14'te; şimdilik ad, tutar ve pay.
-fn categories(snapshot: &Snapshot, palette: Palette) -> Element<'_, Message> {
-    let report = &snapshot.report;
-    let mut rows = column![section_title("Kategoriler", "pay", palette)].spacing(0);
+/// Birikimli harcama: bu ay düz, geçen ay kesikli çizgi.
+fn spending<'a>(
+    snapshot: &'a Snapshot,
+    caches: &'a Caches,
+    palette: Palette,
+) -> Element<'a, Message> {
+    let series = &snapshot.spending;
+    // Renk tek başına konuşmaz (ILKELER.md, ilke 3): hangi çizginin hangi ay olduğu çizgi
+    // biçimiyle (düz/kesikli) ve uçlarındaki ay adlarıyla da söylenir.
+    let title = section_title(
+        "Birikimli harcama",
+        "düz: bu ay · kesikli: geçen ay".to_string(),
+        palette,
+    );
 
-    if report.categories.is_empty() {
+    if series.is_empty() {
+        return column![
+            title,
+            container(note(
+                "Bu ayda ve geçen ayda gider yok.".to_string(),
+                palette
+            ))
+            .padding(Padding::from([10.0, 0.0])),
+        ]
+        .into();
+    }
+
+    let label = |month, total| {
+        let amount = format::amount(total, Sign::None, true);
+        format!(
+            "{} {}{}",
+            format::month_name(month),
+            amount.main,
+            amount.cents
+        )
+    };
+    let current_label = label(series.month, series.current_total());
+    let previous_label = series
+        .month
+        .previous()
+        .map(|previous| label(previous, series.previous_total()))
+        .unwrap_or_default();
+
+    // [OGREN] `canvas(program)`: iced'in tuvali, çizimi bizim `canvas::Program` uygulamamıza
+    // bırakır. Genişlik `Fill`: pencere büyüyüp küçülünce tuvalin boyutu değişir, önbellek bunu
+    // görür ve grafiği yeni boyuta göre yeniden çizer. Oranlar (`Fraction`) boyuttan bağımsız
+    // olduğu için ölçekleme bedavadır; hiçbir yerde sabit piksel konumu yok.
+    let chart = canvas(SpendingLine {
+        series,
+        cache: &caches.spending,
+        palette,
+        current_label,
+        previous_label,
+    })
+    .width(Length::Fill)
+    .height(200);
+
+    column![title, Space::new().height(space::M), chart].into()
+}
+
+/// Kategori dökümü: yatay çubuklar, en büyükten küçüğe.
+fn categories(report: &MonthlyReport, palette: Palette) -> Element<'_, Message> {
+    let mut rows = column![section_title(
+        "Kategoriler",
+        "tutar · pay".to_string(),
+        palette
+    )];
+
+    let bars = chart::category_bars(report);
+    if bars.is_empty() {
         rows = rows.push(
             container(note("Bu ayda gider yok.".to_string(), palette))
                 .padding(Padding::from([10.0, 0.0])),
         );
     }
 
-    for line in &report.categories {
-        let amount = format::amount(line.total, Sign::None, false);
-        let share = Percent::ratio(line.total, report.total_expense)
-            .map(format::percent)
-            .unwrap_or_default();
+    for bar in bars {
+        let amount = format::amount(bar.total, Sign::None, false);
+        let share = bar.share.map(format::percent).unwrap_or_default();
+        let (name, color) = if bar.uncategorized {
+            ("Kategorisiz", palette.uncategorized)
+        } else {
+            (
+                bar.category.name(),
+                theme::category_color(palette, bar.category.name()),
+            )
+        };
         rows = rows.push(
             row![
-                text(line.category.name())
-                    .size(size::BODY)
-                    .color(palette.ink)
-                    .width(Length::Fill),
+                text(name).size(size::BODY).color(palette.ink).width(120),
+                canvas(Bar {
+                    length: bar.length,
+                    color,
+                    dashed: bar.uncategorized,
+                })
+                .width(Length::Fill)
+                .height(10),
                 rich_text([
                     span(amount.main).color(palette.ink),
                     span(amount.cents).color(palette.tertiary),
                 ])
                 .font(theme::MONO)
                 .size(size::BODY)
+                .width(96)
+                .align_x(Alignment::End)
                 .on_link_click(never),
                 text(share)
                     .font(theme::MONO)
@@ -567,18 +726,23 @@ fn categories(snapshot: &Snapshot, palette: Palette) -> Element<'_, Message> {
             ]
             .spacing(space::M)
             .align_y(Alignment::Center)
-            .height(28),
+            .height(30),
         );
     }
 
     container(rows).width(Length::FillPortion(3)).into()
 }
 
-/// Bütçe durumları, en riskli üstte. Göstergeler M14'te; şimdilik metin ve durum rozeti.
-fn budget(statuses: &[BudgetStatus], palette: Palette) -> Element<'_, Message> {
-    let mut rows = column![section_title("Bütçe", "harcanan / limit", palette)];
+/// Bütçe göstergeleri, en riskli üstte.
+fn budget(snapshot: &Snapshot, palette: Palette) -> Element<'_, Message> {
+    let elapsed = snapshot.spending.elapsed();
+    let meta = match elapsed {
+        Some(_) => "dikey çizgi: ayın geçen kısmı",
+        None => "harcanan / limit",
+    };
+    let mut rows = column![section_title("Bütçe", meta.to_string(), palette)];
 
-    if statuses.is_empty() {
+    if snapshot.budget.is_empty() {
         rows = rows.push(
             container(note(
                 "Limit yok. config/butce.toml dosyasına [[limit]] ekleyebilirsin.".to_string(),
@@ -588,51 +752,147 @@ fn budget(statuses: &[BudgetStatus], palette: Palette) -> Element<'_, Message> {
         );
     }
 
-    for status in statuses {
-        let ratio = Percent::ratio(status.spent, status.limit)
-            .map(format::percent)
-            .unwrap_or_default();
-        // Renk tek başına konuşmaz (ILKELER.md, ilke 3): durum her zaman yazıyla da belirtilir.
-        let (label, fg, bg) = match status.level {
-            BudgetLevel::Exceeded => (
-                format!("{ratio} · aşıldı"),
-                palette.danger,
-                palette.danger_background,
-            ),
-            BudgetLevel::Warning => (
-                format!("{ratio} · yakın"),
-                palette.warning,
-                palette.warning_background,
-            ),
-            BudgetLevel::Ok => (ratio, palette.secondary, palette.background),
-        };
-        let spent = format::amount(status.spent, Sign::None, false);
-        let limit = format::amount(status.limit, Sign::None, true);
-        rows = rows.push(
-            row![
-                text(status.category.name())
-                    .font(theme::SANS_MEDIUM)
-                    .size(size::BODY)
-                    .color(palette.ink),
-                text(format!(
-                    "{}{} / {}{}",
-                    spent.main, spent.cents, limit.main, limit.cents
-                ))
-                .font(theme::MONO)
-                .size(size::SMALL)
-                .color(palette.secondary)
-                .width(Length::Fill),
-                container(text(label).font(theme::SANS_MEDIUM).size(size::SMALL))
-                    .padding(Padding::from([1.0, 6.0]))
-                    .style(theme::badge(fg, bg)),
-            ]
-            .spacing(space::S)
-            .align_y(Alignment::Center)
-            .height(34),
-        );
+    for gauge in chart::budget_gauges(&snapshot.budget, elapsed) {
+        rows = rows.push(budget_row(gauge.status, gauge.fill, gauge.elapsed, palette));
     }
 
     container(rows).width(Length::FillPortion(2)).into()
+}
+
+fn budget_row<'a>(
+    status: &'a BudgetStatus,
+    fill: Fraction,
+    elapsed: Option<Fraction>,
+    palette: Palette,
+) -> Element<'a, Message> {
+    let ratio = status.usage().map(format::percent).unwrap_or_default();
+    // Renk tek başına konuşmaz (ILKELER.md, ilke 3): durum her zaman yazıyla da belirtilir.
+    let (label, fg, bg, fill_color) = match status.level {
+        BudgetLevel::Exceeded => (
+            format!("{ratio} · aşıldı"),
+            palette.danger,
+            palette.danger_background,
+            palette.danger,
+        ),
+        BudgetLevel::Warning => (
+            format!("{ratio} · yakın"),
+            palette.warning,
+            palette.warning_background,
+            palette.warning_fill,
+        ),
+        BudgetLevel::Ok => (
+            format!("{ratio} · yolunda"),
+            palette.secondary,
+            palette.background,
+            palette.secondary,
+        ),
+    };
+    let spent = format::amount(status.spent, Sign::None, false);
+    let limit = format::amount(status.limit, Sign::None, true);
+
+    column![
+        row![
+            text(status.category.name())
+                .font(theme::SANS_MEDIUM)
+                .size(size::BODY)
+                .color(palette.ink),
+            text(format!(
+                "{}{} / {}{}",
+                spent.main, spent.cents, limit.main, limit.cents
+            ))
+            .font(theme::MONO)
+            .size(size::SMALL)
+            .color(palette.secondary)
+            .width(Length::Fill),
+            container(text(label).font(theme::SANS_MEDIUM).size(size::SMALL))
+                .padding(Padding::from([1.0, 6.0]))
+                .style(theme::badge(fg, bg)),
+        ]
+        .spacing(space::S)
+        .align_y(Alignment::Center),
+        canvas(Gauge {
+            fill,
+            elapsed,
+            fill_color,
+            rail_color: palette.hairline,
+            marker_color: palette.ink,
+        })
+        .width(Length::Fill)
+        .height(14),
+    ]
+    .spacing(space::XS)
+    .padding(Padding::from([space::S, 0.0]))
+    .into()
+}
+
+/// En büyük beş harcama ve İşlemler ekranına bağlantı.
+fn top_expenses(report: &MonthlyReport, palette: Palette) -> Element<'_, Message> {
+    let mut rows = column![section_title(
+        "En büyük harcamalar",
+        format!("{} işlem", report.top_expenses.len()),
+        palette
+    )];
+
+    for expense in &report.top_expenses {
+        let amount = format::amount(expense.amount, Sign::NegativeOnly, false);
+        let category = expense
+            .category
+            .as_ref()
+            .map_or("Kategorisiz", |category| category.name());
+        rows = rows.push(
+            column![
+                row![
+                    text(format::short_date(expense.date))
+                        .font(theme::MONO)
+                        .size(size::SMALL)
+                        .color(palette.secondary)
+                        .width(64),
+                    text(expense.description.as_str())
+                        .font(theme::MONO)
+                        .size(size::BODY)
+                        .color(palette.ink)
+                        .wrapping(text::Wrapping::None)
+                        .width(Length::Fill),
+                    text(category)
+                        .size(size::SMALL)
+                        .color(palette.secondary)
+                        .width(120),
+                    rich_text([
+                        span(amount.main).color(palette.ink),
+                        span(amount.cents).color(palette.tertiary),
+                    ])
+                    .font(theme::MONO)
+                    .size(size::BODY)
+                    .width(110)
+                    .align_x(Alignment::End)
+                    .on_link_click(never),
+                ]
+                .spacing(space::M)
+                .align_y(Alignment::Center)
+                .height(32),
+                hline(palette.hairline),
+            ]
+            .clip(true),
+        );
+    }
+
+    rows = rows.push(
+        container(
+            button(
+                text("Tüm işlemler →")
+                    .font(theme::SANS_MEDIUM)
+                    .size(size::SMALL)
+                    .color(palette.accent),
+            )
+            .padding(Padding::from([space::S, 0.0]))
+            .on_press(Message::Navigate(Screen::Transactions))
+            .style(theme::nav_button(palette, false)),
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::End),
+    );
+
+    rows.into()
 }
 
 /// Boş veritabanı: "Defter boş" ekranı (EKRANLAR.md, bölüm 8).

@@ -9,6 +9,7 @@ mod app;
 pub mod chart;
 pub mod data;
 pub mod format;
+mod plot;
 pub mod state;
 pub mod theme;
 mod view;

@@ -267,6 +267,8 @@ pub mod space {
 
 /// Köşe yarıçapları: çubuk 2, rozet 4, düğme 6, büyük alan 8.
 pub mod radius {
+    /// Grafik çubuğu ve gösterge.
+    pub const BAR: f32 = 2.0;
     /// Rozet.
     pub const BADGE: f32 = 4.0;
     /// Düğme ve giriş.
