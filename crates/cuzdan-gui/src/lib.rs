@@ -11,6 +11,7 @@ pub mod data;
 pub mod edit;
 pub mod format;
 mod icon;
+pub mod import;
 pub mod inbox;
 mod plot;
 pub mod state;

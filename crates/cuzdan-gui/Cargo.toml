@@ -15,6 +15,12 @@ publish.workspace = true
 # (features) toplanır: diğer crate'lerin davranışı değişmez.
 chrono = { workspace = true, features = ["clock"] }
 cuzdan-core.workspace = true
+# İçe aktarma ekranı (M17): biçim kayıt defteri ve parser'lar. CLI ve API de aynı crate'i kullanır;
+# ekstre okuma kodu arayüze özel olarak yeniden yazılmaz.
+cuzdan-import.workspace = true
+# Kurları arayüzden güncellemek (M17): TCMB istemcisi ve yeniden deneme. `kur guncelle` komutuyla
+# aynı kod; CLI ikilisi bu crate'leri zaten içerdiği için uygulamanın boyutu değişmez.
+cuzdan-worker.workspace = true
 # `canvas`: grafikleri (çizgi, çubuk, gösterge) kendimiz çizmek için. Yeni bir crate değil, iced'in
 # kendi özelliği; neden hazır bir grafik crate'i kullanmadığımız: ADR 0020.
 iced = { version = "0.14", features = ["canvas", "svg", "tokio"] }
@@ -23,6 +29,9 @@ iced = { version = "0.14", features = ["canvas", "svg", "tokio"] }
 # `default-features = false`: özellikler iced'in açtıklarıyla birleşir (feature unification), biz ek
 # bir şey istemiyoruz.
 resvg = { version = "0.45.1", default-features = false }
+# Dosya seçici (M17): işletim sisteminin kendi "Aç" penceresi. Windows'ta yalnızca `windows-sys`
+# getirir (winit zaten kullanıyor). Alternatifler ve neden bu: docs/ogrenme/M17.
+rfd = "0.18"
 thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["rt"] }
 tracing.workspace = true

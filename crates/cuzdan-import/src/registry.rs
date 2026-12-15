@@ -83,6 +83,18 @@ pub struct FormatRegistry {
     parsers: Vec<Box<dyn StatementParser>>,
 }
 
+// [OGREN] `#[derive(Debug)]` burada ÇALIŞMAZ: `dyn StatementParser` `Debug` değildir (trait
+// `Debug`'ı üst trait olarak istemiyor). Elle yazılan `Debug` yalnızca biçim adlarını gösterir;
+// masaüstü arayüzünün yapılandırması (`GuiConfig`) kayıt defterini taşıdığı ve `Debug` olduğu
+// için gerekti (M17).
+impl std::fmt::Debug for FormatRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormatRegistry")
+            .field("formats", &self.names())
+            .finish()
+    }
+}
+
 impl FormatRegistry {
     /// Biçim dosyasındaki her bloktan bir parser kurar. Ad çakışması ve geçersiz ayırıcı hata verir.
     pub fn from_format_file(file: FormatFile) -> Result<FormatRegistry, ConfigError> {
