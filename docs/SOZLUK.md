@@ -168,3 +168,12 @@
 | gölgeleme | shadowing | Aynı adı taşıyan yeni bir tanımın eskisini o kapsamda görünmez kılması; `let x` tekrarı da, glob'u ezen yerel tanım da böyledir | M14 |
 | glob içe aktarma | glob import (`use a::*`) | Bir modülün bütün açık öğelerini içeri almak; aynı adlı yerel tanım her zaman önceliklidir | M14 |
 | önceden çarpılmış alfa | premultiplied alpha | Renk kanallarının saydamlıkla çarpılmış saklanması; düz RGBA'ya `demultiply` ile dönülür | M14 |
+| kararlı sıralama | stable sort (`sort_by_key`) | Eşit anahtarlı öğelerin girdideki sırasını koruyan sıralama; `sort_unstable_*` bu garantiyi vermez | M15 |
+| türetilmiş veri | derived data | Durumdan her seferinde yeniden hesaplanan, ayrıca saklanmayan veri; süzülmüş tablo listesi gibi | M15 |
+| sanallaştırma / satır penceresi | virtualization / windowing | Uzun listede yalnızca görünen satırları kurmak; gerisinin yerini boşluk tutar | M15 |
+| ayrık alan ödünçleri | disjoint field borrows | Aynı yapının farklı alanlarını aynı anda ayrı ayrı ödünç almak; metot (`&self`) sınırını geçmez | M15 |
+| değişmez (kural) | invariant | Bir tipin her zaman doğru kalması gereken koşulu; özel alanlar ve tek kurucuyla korunur | M15 |
+| eksiksizlik denetimi | exhaustiveness checking | `match`'in her olası değeri kapsamasını derleyicinin zorunlu tutması | M15 |
+| ad alanı | namespace | Rust'ta tipler/modüller ile değerler/fonksiyonlar ayrı ad alanlarındadır; bir `use` ikisine de ad getirebilir | M15 |
+| widget işlemi | widget operation | iced'de odak, kaydırma gibi widget iç durumuna kimlikle (`Id`) ulaşan `Task` | M15 |
+| doyuran dönüşüm | saturating cast (`as`) | Sığmayan değeri en yakın sınıra çeken dönüşüm; `f32 as usize`'da NaN → 0, eksi → 0 | M15 |

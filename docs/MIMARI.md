@@ -395,6 +395,37 @@ flowchart LR
 - `State` hâlâ saf ve karşılaştırılabilir; önbellek `App`'te.
 - Çekirdeğe eklenen tek şey `Category::is_other`.
 
+## M15: İşlemler tablosu
+
+Tablonun bütün mantığı iced'siz `table` modülünde. Durumda yalnızca kullanıcının seçtikleri var;
+süzülmüş liste her çizimde `table::apply` ile türetiliyor. Arama anahtarları yüklemede bir kez
+hesaplanıyor. Gerekçe ve ölçümler: ADR 0022.
+
+```mermaid
+flowchart LR
+    subgraph GUI["cuzdan-gui"]
+        DATA["data: load<br/>(arka planda)"] -->|"TableData::new<br/>(işlemler + arama anahtarları)"| SNAP["Snapshot.table"]
+        STATE["state: TableState<br/>query, selected (id),<br/>detail_open, viewport"]
+        VIEW["view: transactions"] -->|"apply(&TableData, &TableQuery)"| TABLE["table (saf)<br/>apply, keep_selection, step,<br/>visible_rows, reason"]
+        STATE -->|"after_query_change,<br/>step_selection"| TABLE
+        SNAP --> VIEW
+        STATE --> VIEW
+        STATE -->|"Effect::FocusSearch,<br/>ScrollTableTo"| APP["app: perform<br/>operation::focus / scroll_to"]
+        VIEW -->|"on_scroll → TableScrolled"| STATE
+    end
+    TABLE -->|"RuleSet::explain"| CORE{{"cuzdan-core: rules<br/>RuleMatch"}}
+    CLI["cuzdan-cli gui<br/>--kurallar"] -->|"GuiConfig.rules"| VIEW
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `table` | süzme, kararlı sıralama, kimlikle seçim, satır penceresi, kategorinin nedeni | hayır |
+
+- Çekirdeğe eklenen: `RuleSet::explain`, `RuleMatch`, `MatchKind`, `Matcher::find`.
+  `categorize` artık `explain`'in üstüne kurulu.
+- `GuiConfig` kuralları taşıyor (`rules`); `cuzdan gui --kurallar` ile verilir, dosya yoksa boş küme.
+- `data::load` hâlâ `find_all` okuyor: 100.000 işlemde ~65 ms, arka planda (ADR 0022).
+
 ### Görünen ad
 
 Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam

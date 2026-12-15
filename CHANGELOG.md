@@ -4,6 +4,18 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M15
+
+### Eklendi
+- Masaüstü İşlemler ekranı: açıklamada arama (`/`, Türkçe harf duyarsız), kategori ve "en az" tutar
+  süzgeçleri, Tarih/Tutar sıralaması, süzülen işlem sayısı ve toplamı.
+- Klavye: `j`/`k` satırlar arasında gezer, `Enter` ayrıntı panelini açar/kapatır, `Esc` aramayı
+  temizler. Süzgeç değişince seçili işlem hâlâ listedeyse seçili kalır.
+- Ayrıntı panelinde kategorinin nedeni: hangi kural, hangi kalıp ("açıklama "migros" içeriyor"),
+  ya da elle atanmış / hiçbir kural eşleşmedi.
+- `cuzdan gui --kurallar <dosya>` (varsayılan: ayar klasöründeki `kurallar.toml`).
+- 100.000 işlemde akıcı tablo: yalnızca görünen satırlar çiziliyor; ölçümler `cargo bench -p cuzdan-gui`.
+
 ## [Yayımlanmadı] — M14
 
 ### Eklendi

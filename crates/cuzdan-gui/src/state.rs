@@ -691,6 +691,13 @@ mod tests {
         assert_eq!(visible_ids(&state), [1], "yalnızca 500 ₺'lik MİGROS");
         assert!(!state.table.min_amount_invalid());
 
+        state.update(Message::MinAmountChanged("-1.250,50".into()));
+        assert_eq!(
+            state.table.query.min_amount,
+            Some(Money::from_kurus(125_050)),
+            "Türkçe binlik ve kuruş; eksi işareti yok sayılır"
+        );
+
         state.update(Message::MinAmountChanged("yüz".into()));
         assert_eq!(state.table.query.min_amount, None, "geçersiz metin süzmez");
         assert!(state.table.min_amount_invalid());

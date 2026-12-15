@@ -53,6 +53,17 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
   gerekir (Fikir Havuzu'ndaki `--acikla`, M15'te eklenir). Kaynak dosya/satır şu an saklanmıyor:
   M15 planında karar verilecek (saklamak bir şema göçü ister).
 
+**M15'te uygulanan (farklar):**
+- Araç satırına "En az ₺" kutusu eklendi (mutlak değer; geçersiz metinde kırmızı kenarlık ve açıklama).
+- Panel açıkken Kategori sütunu gizlenir: en küçük pencerede Açıklama'ya yer kalsın diye
+  (kategori panelde yazılı). Panel genişliği 300 px.
+- "Neden" beş durumdan biri: kural · bugünkü kural başka kategori diyor · elle atanmış ·
+  kategorisiz ama artık bir kural eşleşiyor · hiçbir kural eşleşmedi.
+- `Enter` paneli açıp kapatır; `Esc` önce aramayı temizler, arama boşsa paneli kapatır. Arama kutusu
+  odaktayken ilk `Esc` yalnızca odaktan çıkarır (iced kutusu tuşu yakalar).
+- Ertelendi: kaynak dosya/satır ve biçim (şema göçü ister) → M17; "Kategoriyi değiştir" → M16;
+  parmak izi yerine şimdilik kayıt numarası gösteriliyor.
+
 ## 3. Kategorisiz (M16)
 
 **Amaç:** Tanınmayan işlemleri hızla sınıflandırmak ve bunu kalıcı kurala çevirmek.

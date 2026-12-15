@@ -27,7 +27,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M12 — Arayüz tasarımı ve prototip
 - [x] M13 — Masaüstü iskeleti (`cuzdan-gui`)
 - [x] M14 — Özet ekranı ve grafikler
-- [ ] M15 — İşlemler tablosu
+- [x] M15 — İşlemler tablosu
 - [ ] M16 — Kategorisiz kutusu ve kurallar
 - [ ] M17 — İçe aktarma akışı ve arka plan görevleri
 - [ ] M18 — Bütçe, ayarlar ve son cila
@@ -693,7 +693,7 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - Kategori/kural dosyasını (`kurallar.toml`) çalışırken yeniden yükleme (API ve TUI için)
 - M10: e-posta `Notifier` adaptörü (ROADMAP alıştırması); birden çok kanal için `AlertKey`'e kanal adı
 - Çekirdeğin `Percent` yazımını Türkçeleştirmek (`%12,3`; şu an `12,3%`). CLI ve API çıktısı da değişir; GUI kendi yazımını `format::percent` ile yapıyor (M13)
-- GUI: sayım sorguları (`count_uncategorized`, ay aralığı) depo port'una; `data::load` şu an her yüklemede `find_all` okuyor, 100.000 işlemde ölçülmeli (M15 ile)
+- GUI: sayım sorguları (`count_uncategorized`, ay aralığı) depo port'una; `data::load` her yüklemede `find_all` okuyor. M15 ölçümü: 100.000 işlemde SQLite okuma ~49 ms + hesap ~16 ms, arka planda (ADR 0022). Ancak birkaç yüz bin işlemde ya da yavaş diskte gerekebilir
 - GUI: Linux'ta pencere açılış duman testi (Xvfb ile CI'da `cuzdan gui` başlatıp kapatmak)
 - M10: geri çekilmeye jitter (rastgele sapma) eklemek; `broadcast` kanalıyla birden çok abone
 - M10: TUI'de yabancı para orijinal tutarını göstermek; `api --worker` ile API ve servisi tek süreçte çalıştırmak
@@ -709,3 +709,6 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - GUI: grafikte fare ile gezinince günün birikimli tutarını göstermek (`canvas::Program::update` ve `type State`, ADR 0020)
 - GUI: kategori rengini kullanıcının seçmesi (Ayarlar ya da `kurallar.toml`'da `renk` alanı); şu an tanınmayan adlar adın hash'inden renk alıyor
 - GUI: görsel regresyon testi (iced'in `iced_test` simülatörü ya da ekran görüntüsü karşılaştırma) — M14 grafikleri elle denetlendi
+- GUI İşlemler (M17 ile): ayrıntı panelinde kaynak dosya, satır ve biçim (şema göçü: işlemle birlikte saklamak); parmak izini tek işlem için anlamlı göstermek
+- GUI İşlemler: aramada eşleşen kısmı vurgulamak; Açıklama ve Kategori sütunlarına göre sıralama; sütun genişliğini sürükleyerek değiştirmek
+- GUI İşlemler: `Esc` arama kutusu odaktayken de aramayı temizlesin (iced `text_input` tuşu yakalıyor; özel bir widget ya da `on_submit`/odak durumunu izlemek gerekir)
