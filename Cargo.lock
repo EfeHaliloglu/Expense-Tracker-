@@ -1304,6 +1304,7 @@ name = "cuzdan-gui"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "criterion",
  "cuzdan-core",
  "iced",
  "resvg",

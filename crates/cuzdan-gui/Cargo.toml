@@ -28,7 +28,13 @@ tokio = { version = "1.54.1", features = ["rt"] }
 tracing.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 tokio = { version = "1.54.1", features = ["rt", "macros"] }
+
+# Ölçüm: `cargo bench -p cuzdan-gui` (bkz. benches/table.rs, ADR 0022).
+[[bench]]
+name = "table"
+harness = false
 
 [lints]
 workspace = true

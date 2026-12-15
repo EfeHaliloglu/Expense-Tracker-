@@ -99,6 +99,41 @@ pub struct TableQuery {
     pub sort: Sort,
 }
 
+// --- Tablonun verisi ------------------------------------------------------------------------------
+
+/// Tablonun verisi: ayın işlemleri ve her birinin aramada kullanılan normalize edilmiş açıklaması.
+// [TASARIM] Normalize edilmiş açıklamalar YÜKLEMEDE bir kez hesaplanır (arka plan iş parçacığında).
+// İlk sürümde `apply` her aramada her açıklamayı yeniden normalize ediyordu: 100.000 işlemde
+// 16,4 ms, yani 60 fps'lik bir karenin tamamı. Önceden hesaplayınca ~2 ms (ölçüm: ADR 0022).
+// [OGREN] Alanlar ÖZEL (private): `transactions[i]` ile `search_keys[i]` aynı işleme ait olmalı.
+// Dışarıdan biri `transactions`'a eleman ekleyebilseydi bu değişmez (invariant) sessizce bozulurdu.
+// Alanları gizleyip tek kurucu (`new`) bırakınca kural tipin içinde kalır: iki liste hep birlikte
+// kurulur ve değiştirilemez. "Geçerli olmayan durumu temsil edilemez yap" ilkesinin bir hâli.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TableData {
+    transactions: Vec<Transaction>,
+    search_keys: Vec<String>,
+}
+
+impl TableData {
+    /// İşlemleri alır (sahipliğini) ve her birinin arama anahtarını hesaplar.
+    pub fn new(transactions: Vec<Transaction>) -> TableData {
+        let search_keys = transactions
+            .iter()
+            .map(|t| normalize(&t.description))
+            .collect();
+        TableData {
+            transactions,
+            search_keys,
+        }
+    }
+
+    /// İşlemler, depo sırasıyla (tarih, id).
+    pub fn transactions(&self) -> &[Transaction] {
+        &self.transactions
+    }
+}
+
 // --- Süzme ve sıralama ----------------------------------------------------------------------------
 
 // [OGREN] Dönüş tipi `Vec<&'a Transaction>`: işlemleri KOPYALAMADAN, yalnızca onlara işaret eden
@@ -114,31 +149,36 @@ pub struct TableQuery {
 /// use chrono::NaiveDate;
 /// use cuzdan_core::money::Money;
 /// use cuzdan_core::transaction::Transaction;
-/// use cuzdan_gui::table::{apply, TableQuery};
+/// use cuzdan_gui::table::{apply, TableData, TableQuery};
 ///
 /// let day = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
-/// let items = vec![
+/// let data = TableData::new(vec![
 ///     Transaction::new(1, day, "MİGROS".into(), Money::from_kurus(-500), None),
 ///     Transaction::new(2, day, "KAFE".into(), Money::from_kurus(-200), None),
-/// ];
+/// ]);
 /// let query = TableQuery { search: "migros".into(), ..TableQuery::default() };
-/// let rows = apply(&items, &query);
+/// let rows = apply(&data, &query);
 /// assert_eq!(rows.len(), 1);
 /// assert_eq!(rows[0].id, 1);
 /// ```
-pub fn apply<'a>(transactions: &'a [Transaction], query: &TableQuery) -> Vec<&'a Transaction> {
-    // Arama metni BİR kez normalize edilir; her satırda yalnızca açıklama normalize edilir.
+pub fn apply<'a>(data: &'a TableData, query: &TableQuery) -> Vec<&'a Transaction> {
+    // Arama metni bir kez normalize edilir; açıklamalarınki `TableData`'da hazır.
     let needle = normalize(query.search.trim());
     let min_amount = query.min_amount.map(|money| money.kurus().unsigned_abs());
 
     // [OGREN] Yineleyici zinciri (iterator chain): `filter` adımları tembeldir (lazy), hiçbir şey
     // `collect` çağrılana kadar çalışmaz ve ara liste oluşmaz. Her işlem üç süzgeçten SIRAYLA
     // geçer; ilk başarısız süzgeçte bırakılır (ucuz olanlar önce: arama en pahalısıdır).
-    let mut rows: Vec<&Transaction> = transactions
+    // [OGREN] `zip`: iki yineleyiciyi eş adımlarla yürütür ve çiftler (`(işlem, anahtar)`) üretir.
+    // Dizinle erişime (`search_keys[i]`) gerek kalmaz; sınır denetimi ve panik olasılığı da kalmaz.
+    let mut rows: Vec<&Transaction> = data
+        .transactions
         .iter()
-        .filter(|t| matches_category(t, &query.category))
-        .filter(|t| min_amount.is_none_or(|min| t.amount.kurus().unsigned_abs() >= min))
-        .filter(|t| needle.is_empty() || normalize(&t.description).contains(&needle))
+        .zip(&data.search_keys)
+        .filter(|(t, _)| matches_category(t, &query.category))
+        .filter(|(t, _)| min_amount.is_none_or(|min| t.amount.kurus().unsigned_abs() >= min))
+        .filter(|(_, key)| needle.is_empty() || key.contains(&needle))
+        .map(|(t, _)| t)
         .collect();
 
     sort_rows(&mut rows, query.sort);
@@ -336,14 +376,14 @@ mod tests {
     }
 
     /// Depo sırasıyla (tarih, id).
-    fn sample() -> Vec<Transaction> {
-        vec![
+    fn sample() -> TableData {
+        TableData::new(vec![
             tx(1, 1, "MAAŞ", 4_500_000, Some("Gelir")),
             tx(2, 2, "MİGROS ATAŞEHİR", -89_220, Some("Market")),
             tx(3, 2, "KAFE MOLA", -8_550, Some("Yeme-İçme")),
             tx(4, 5, "BİLİNMEYEN POS", -12_000, None),
             tx(5, 9, "migros jet", -8_550, Some("Market")),
-        ]
+        ])
     }
 
     fn ids(rows: &[&Transaction]) -> Vec<u32> {
@@ -481,7 +521,10 @@ mod tests {
     #[test]
     fn categories_are_unique_and_sorted() {
         let items = sample();
-        let names: Vec<&str> = categories(&items).iter().map(|c| c.name()).collect();
+        let names: Vec<&str> = categories(items.transactions())
+            .iter()
+            .map(|c| c.name())
+            .collect();
         assert_eq!(names, ["Gelir", "Market", "Yeme-İçme"]);
     }
 
