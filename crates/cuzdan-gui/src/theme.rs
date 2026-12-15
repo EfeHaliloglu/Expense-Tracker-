@@ -470,6 +470,25 @@ pub fn notice(palette: Palette, error: bool) -> impl Fn(&Theme) -> container::St
     }
 }
 
+/// İçe aktar ekranının bırakma alanı: dosya sürüklenirken vurgu rengiyle kalın kenarlık.
+pub fn drop_zone(palette: Palette, hovering: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| {
+        let (background, border_color, width) = if hovering {
+            (palette.selected, palette.accent, 2.0)
+        } else {
+            (palette.surface, palette.rule, 1.0)
+        };
+        container::Style {
+            background: Some(Background::Color(background)),
+            border: Border::default()
+                .rounded(radius::CONTROL)
+                .width(width)
+                .color(border_color),
+            ..container::Style::default()
+        }
+    }
+}
+
 /// Kod bloğu ve kural paneli gibi çerçeveli yüzeyler.
 pub fn panel(palette: Palette) -> impl Fn(&Theme) -> container::Style {
     move |_theme| container::Style {

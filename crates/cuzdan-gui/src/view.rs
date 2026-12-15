@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 // [OGREN] `mod inbox;` bir DOSYA modülünün içinde: Rust 2018'den beri `view.rs`'in alt modülleri
 // `view/` klasöründe durabilir (`src/view/inbox.rs`); eski `view/mod.rs` düzenine gerek yok.
+mod import;
 mod inbox;
 mod rules;
 
@@ -33,6 +34,7 @@ use crate::data::Snapshot;
 use crate::format::{self, AmountText, Sign};
 use crate::icon;
 use crate::plot::{Bar, Caches, Gauge, SpendingLine};
+use crate::rates::RatesJob;
 use crate::state::{Data, Message, Notice, Screen, State};
 use crate::table::{self, CategoryFilter, Direction, Reason, SortColumn, Viewport};
 use crate::theme::{self, Palette, size, space};
@@ -191,6 +193,8 @@ fn sidebar<'a>(
         Space::new().height(space::S),
         hline(palette.rule),
         Space::new().height(space::M),
+        rates_status(state, palette),
+        Space::new().height(space::XS),
         text(status)
             .font(theme::MONO)
             .size(size::LABEL)
@@ -211,6 +215,38 @@ fn sidebar<'a>(
             .style(theme::fill(palette.sidebar)),
         vline(palette.rule),
     ]
+    .into()
+}
+
+/// Kenar çubuğundaki kur satırı: son kur tarihi ve "Güncelle", sürerken süre ve "İptal".
+fn rates_status<'a>(state: &State, palette: Palette) -> Element<'a, Message> {
+    let (label, action, message) = match state.rates {
+        RatesJob::Idle => (
+            match state.rates_date {
+                Some(date) => format!("Kurlar {}", date.format("%d.%m.%Y")),
+                None => "Kurlar: kayıt yok".to_string(),
+            },
+            "Güncelle",
+            Message::UpdateRates,
+        ),
+        RatesJob::Running { seconds } => (
+            format!("Kurlar… {seconds} sn"),
+            "İptal",
+            Message::CancelRates,
+        ),
+    };
+    row![
+        text(label)
+            .font(theme::MONO)
+            .size(size::LABEL)
+            .color(palette.secondary)
+            .width(Length::Fill),
+        button(text(action).size(size::LABEL).color(palette.accent))
+            .padding(Padding::from([1.0, 6.0]))
+            .on_press(message)
+            .style(theme::nav_button(palette, false)),
+    ]
+    .align_y(Alignment::Center)
     .into()
 }
 
@@ -291,12 +327,16 @@ fn header(state: &State, palette: Palette) -> Element<'_, Message> {
         bar = bar.push(month_switcher(state, snapshot, palette));
     }
 
-    bar = bar.push(Space::new().width(Length::Fill)).push(
-        button(text("İçe aktar").font(theme::SANS_MEDIUM).size(size::BODY))
-            .padding(Padding::from([7.0, 14.0]))
-            .on_press(Message::Navigate(Screen::Import))
-            .style(theme::primary_button(palette)),
-    );
+    bar = bar.push(Space::new().width(Length::Fill));
+    // İçe aktar ekranının kendisinde birincil eylem zaten ekranın içinde ("Dosya seç…").
+    if state.screen != Screen::Import {
+        bar = bar.push(
+            button(text("İçe aktar").font(theme::SANS_MEDIUM).size(size::BODY))
+                .padding(Padding::from([7.0, 14.0]))
+                .on_press(Message::Navigate(Screen::Import))
+                .style(theme::primary_button(palette)),
+        );
+    }
 
     column![
         container(bar)
@@ -359,6 +399,30 @@ fn body<'a>(
     caches: &'a Caches,
     palette: Palette,
 ) -> Element<'a, Message> {
+    // İçe aktar ekranı verinin hâlinden BAĞIMSIZ: boş veritabanında (ilk açılış) ya da yükleme
+    // sürerken de dosya seçilebilmeli. Bu yüzden aşağıdaki `Data` eşleşmesinden önce gelir.
+    if state.screen == Screen::Import {
+        let content = import::screen(
+            &state.import,
+            &config.formats,
+            state.rates,
+            state.writing,
+            palette,
+        );
+        return scrollable(
+            container(content)
+                .padding(Padding {
+                    top: space::XL,
+                    right: space::PAGE,
+                    bottom: space::XXL,
+                    left: space::PAGE,
+                })
+                .width(Length::Fill),
+        )
+        .height(Length::Fill)
+        .into();
+    }
+
     // İşlemler ekranı kendi kaydırmasını yönetir (araç satırı ve başlık sabit, yalnızca satırlar
     // kayar); bu yüzden dıştaki `scrollable`'a konmaz.
     // Kategorisiz ekranı da öyle: soldaki sıra ve ortadaki alan ayrı ayrı kayar.
