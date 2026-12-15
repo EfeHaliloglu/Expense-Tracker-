@@ -120,12 +120,16 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
 
 **Amaç:** Kural setini anlamak ve hata ayıklamak.
 
-- Tablo, **denenme sırasıyla**: #, Kategori, Öncelik, Eşleşme (tür + kalıplar), Bu ay kaç işlemi
-  yakaladığı (0 ise kırmızı: gereksiz olabilir), Denemede sonucu.
+- Tablo, **denenme sırasıyla**: #, Kural (kategori + deneme rozeti, altında eşleşme türü ve
+  kalıplar), Öncelik, Bu ay kaç işlemde **kazandığı** (0 ise kırmızı: gereksiz ya da gölgede).
+  M16b ekran denemesi: altı ayrı sütun en küçük pencerede Eşleşme'ye ~100 px bırakıyordu; kategori,
+  eşleşme ve deneme sonucu tek hücrede birleşti (ADR 0024).
 - Sağda "Bir açıklama dene": yazılan metin, normalize edilmiş hâli, kazanan kural ve nedeni;
   eşleşip sırası gelmeyen kurallar sarı ("eşleşirdi, sırası gelmedi"). ADR 0007'deki "ilk eşleşen
   kazanır" kuralını görünür kılar.
-- **Veri:** `RuleSet` (sıralı kurallar), normalize; kural başına eşleşme sayısı (M16).
+- **Veri:** `RuleSet::rules` (sıralı kurallar), `RuleSet::trace` (deneme), `RuleSet::win_counts`
+  (bu ayın açıklamaları; `State.rule_counts`'ta önbellekte). `/` deneme kutusuna odaklanır, `Esc`
+  temizler.
 
 ## 7. Ayarlar (M18)
 

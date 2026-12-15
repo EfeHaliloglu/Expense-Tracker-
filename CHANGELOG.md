@@ -4,6 +4,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M16b
+
+### Eklendi
+- Masaüstü Kurallar ekranı: kurallar denenme sırasıyla (öncelik, sonra dosyadaki sıra); her
+  kuralın eşleşme türü, kalıpları ve bu ay kaç işleme kategori verdiği. Hiç kazanmayan kurallar
+  kırmızı `0` ile işaretli.
+- "Bir açıklama dene" (`/`): normalize edilmiş metin, kazanan kural ve nedeni, eşleşip sırası
+  gelmeyen kurallar ("eşleşirdi, sırası gelmedi").
+
 ## [Yayımlanmadı] — M16a
 
 ### Eklendi

@@ -460,6 +460,35 @@ flowchart LR
 - `GuiConfig.rules_path`: kuralların yazılacağı dosya. `GuiConfig.rules` artık yalnızca başlangıç
   değeri; güncel kurallar `State.rules`'ta.
 
+## M16b: Kurallar ekranı
+
+Salt okunur ekran. Çekirdekteki tek tembel yineleyici (`RuleSet::matching`) üç soruyu cevaplıyor:
+kategori ne (`explain`), bu açıklamaya hangi kurallar uyuyor (`trace`), bu ay hangi kural kaç kez
+kazandı (`win_counts`). Sayılar `State.rule_counts`'ta önbellekte. Gerekçe ve ölçümler: ADR 0024.
+
+```mermaid
+flowchart LR
+    subgraph CORE["cuzdan-core: rules"]
+        M["matching (tembel)<br/>RankedMatch"] --> E["explain → next()"]
+        M --> T["trace → collect()<br/>winner, shadowed"]
+        M --> W["win_counts → next()<br/>her açıklama"]
+    end
+    subgraph GUI["cuzdan-gui"]
+        STATE["state<br/>probe, rule_counts: CachedCounts"] -->|"refresh_rule_counts<br/>(Kurallar ekranında)"| W
+        VIEW["view::rules::screen"] -->|"her çizimde"| T
+        STATE --> VIEW
+    end
+    TABLE["table::reason (M15)"] --> E
+    INBOX["inbox::preview (M16a)<br/>plan → categorize"] --> E
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `view::rules` | kural tablosu, kazanan/gölgelenen satırlar, deneme paneli | evet |
+
+- Çekirdeğe eklenen: `RuleSet::trace` / `Trace` / `RankedMatch`, `win_counts`, `rules()`,
+  `Matcher::kind` / `patterns`. `explain` artık `matching` üzerine kurulu.
+
 ### Görünen ad
 
 Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam

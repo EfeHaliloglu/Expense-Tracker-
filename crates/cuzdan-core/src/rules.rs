@@ -260,9 +260,11 @@ impl RuleSet {
     // Kazananı bulan kod ile "kim daha eşleşirdi" diyen kod ayrı döngüler olsaydı biri değişip
     // diğeri unutulduğunda Kurallar ekranı yanlış kuralı "kazanan" gösterebilirdi.
     // [OGREN] Dönen yineleyici HEM `self`'ten HEM `normalized`'dan ödünç alır (closure ikisini de
-    // kullanıyor). Edition 2024'te `impl Trait` dönüşü, imzadaki bütün ömürleri kendiliğinden
-    // yakalar; eski sürümlerde `+ '_` ya da `use<..>` yazmak gerekirdi. Öğeler (`RankedMatch<'r>`)
-    // ise yalnızca kurallardan ödünç alır: `explain` metni yerel bir `String` olarak tutabiliyor.
+    // kullanıyor). Edition 2024'te `impl Trait` dönüşü imzadaki bütün ömürleri kendiliğinden
+    // yakalar (bkz. docs/ogrenme/M05). M05'teki `with_category`'de bu İSTENMİYORDU ve `+ use<'a>`
+    // ile daraltılmıştı; burada tam istenen bu: yineleyici `normalized`'dan uzun yaşamamalı. Öğeler
+    // (`RankedMatch<'r>`) ise yalnızca kurallardan ödünç alır; `explain` metni yerel bir `String`
+    // olarak tutup `next()`'in sonucunu yine de döndürebiliyor.
     // [KIYAS] C#'taki `yield return` ile yazılmış bir `IEnumerable<T>` gibi: sorgu, sonuç
     // istenene kadar çalışmaz. LINQ'teki `.First()` bizim `next()`'imiz.
     /// Açıklamaya (normalize edilmiş) uyan kurallar, denenme sırasıyla; tembel.

@@ -29,7 +29,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M14 — Özet ekranı ve grafikler
 - [x] M15 — İşlemler tablosu
 - [x] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
-- [ ] M16b — Kurallar ekranı
+- [x] M16b — Kurallar ekranı
 - [ ] M17 — İçe aktarma akışı ve arka plan görevleri
 - [ ] M18 — Bütçe, ayarlar ve son cila
 
@@ -723,3 +723,5 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - GUI Kategorisiz: önizlemeyi kalıp yazılırken arka planda hesaplamak ya da bekleyen işlemlerin normalize edilmiş açıklamalarını yüklemede saklamak (M15'teki arama anahtarları gibi); şu an 100.000 işlemde tuş başına ~24 ms
 - TUI: `append_rule` ve kategori atamasını `cuzdan-gui::edit`'teki doğrula → depo → dosya akışıyla ortaklaştırmak (geri alma TUI'ye de gelir)
 - GUI Kategorisiz: kalıp kutusuna klavyeyle odaklanma kısayolu (`Tab` ya da `/`); şu an fareyle
+- GUI Kurallar: ekrandan kural düzenleme, silme ve sıra/öncelik değiştirme (`kurallar.toml`'u bütünüyle yeniden yazan, geri alınabilir bir model ister; M16a'nın sona ekle/kes modeli yetmez, ADR 0024)
+- GUI Kurallar: gölgelenen kuralları bütün geçmişe göre bulmak (yalnızca bu ay değil) ve "hiç eşleşemez" kuralları statik olarak tespit etmek (ör. aynı kalıplı daha yüksek öncelikli kural)

@@ -185,3 +185,6 @@
 | geçici değer | temporary value | Bir ifadenin ortasında oluşan adsız değer; ifadenin sonunda düşer (E0716) | M16a |
 | geri alma | undo | Son adımın yaptığı değişiklikleri tersine çevirmek | M16a |
 | kısmi başarısızlık | partial failure | Birden çok yere yazılırken bir kısmının başarılı, bir kısmının başarısız olması; geri sarma (rollback) gerekir | M16a |
+| tembel yineleyici | lazy iterator | Öğesi istenene (`next`) kadar hiçbir şey hesaplamayan yineleyici; `explain` ilk eşleşmede durur | M16b |
+| gölgelenen kural | shadowed rule | Eşleşen ama önündeki bir kural kazandığı için kategori veremeyen kural ("eşleşirdi, sırası gelmedi") | M16b |
+| gizli tip yakalama | RPIT lifetime capture | `impl Trait` dönüşünün hangi ömürlere bağlı olduğu; edition 2024'te hepsi, 2021'de yalnızca sınırda adı geçenler | M16b |
