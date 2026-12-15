@@ -242,9 +242,12 @@ impl RuleSet {
     // olurdu?" listesini döner. Arayüzdeki önizleme bu listeyi GÖSTERİR, kaydetme aynı listeyi
     // UYGULAR. "Önizlemede 14 dedi, kaydedince 15 oldu" gibi bir tutarsızlık bu yüzden imkânsız:
     // iki ayrı hesap yok, tek bir hesap ve iki kullanım var (ROADMAP M16 kabul kriteri).
-    // Tek ömür (`'a`) iki girdiye birden: sonuçtaki `transaction` işlemlerden, `category` kurallardan
-    // ödünç alınır, ikisi de sonuç kadar yaşamalı. Ayrı ömürler (`'r`, `'t`) daha esnek olurdu ama
-    // çağıranlar ikisini hep birlikte tutuyor; burada sadelik kazanıyor.
+    // İKİ AYRI ÖMÜR: sonuçtaki `category` kurallardan (`'r`), `transaction` işlemlerden (`'t`) ödünç
+    // alınır. İlk sürümde ikisine tek `'a` verilmişti ve "sadelik" diye savunulmuştu; arayüz,
+    // GEÇİCİ bir aday kümeyle (`with_rule`) planlayıp işlem referanslarını dışarı döndürmeye
+    // çalışınca E0515 verdi: tek ömür, işlem referanslarını da o geçici kümeye bağlıyordu.
+    // Ayrı ömürler gerçeği söyler: işlem referansları kurallardan bağımsız yaşar.
+    // Bkz. docs/ogrenme/M16a, derleyici günlüğü.
     /// Kategorisiz işlemlerden hangisinin hangi kategoriyi ALACAĞI; hiçbir şeyi değiştirmez.
     /// Kategorisi olan işlemler atlanır (kurallar elle atanmış kategoriyi ezmez, ADR 0007).
     ///
@@ -266,7 +269,7 @@ impl RuleSet {
     /// assert_eq!(plan.len(), 1);
     /// assert_eq!(plan[0].transaction.id, 1);
     /// ```
-    pub fn plan<'a>(&'a self, transactions: &'a [Transaction]) -> Vec<Planned<'a>> {
+    pub fn plan<'r, 't>(&'r self, transactions: &'t [Transaction]) -> Vec<Planned<'r, 't>> {
         transactions
             .iter()
             .filter(|transaction| transaction.category.is_none())
@@ -316,13 +319,13 @@ impl RuleSet {
     }
 }
 
-/// `RuleSet::plan` satırı: bu işlem bu kategoriyi alacak.
+/// `RuleSet::plan` satırı: bu işlem bu kategoriyi alacak. `'r` kuralların, `'t` işlemlerin ömrü.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Planned<'a> {
+pub struct Planned<'r, 't> {
     /// Kategorisiz işlem.
-    pub transaction: &'a Transaction,
+    pub transaction: &'t Transaction,
     /// Alacağı kategori.
-    pub category: &'a Category,
+    pub category: &'r Category,
 }
 
 /// Kullanıcının arayüzde kurmakta olduğu, henüz kaydedilmemiş bir kural.
