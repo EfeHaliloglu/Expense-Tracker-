@@ -15,7 +15,9 @@ publish.workspace = true
 # (features) toplanır: diğer crate'lerin davranışı değişmez.
 chrono = { workspace = true, features = ["clock"] }
 cuzdan-core.workspace = true
-iced = { version = "0.14", features = ["svg", "tokio"] }
+# `canvas`: grafikleri (çizgi, çubuk, gösterge) kendimiz çizmek için. Yeni bir crate değil, iced'in
+# kendi özelliği; neden hazır bir grafik crate'i kullanmadığımız: ADR 0020.
+iced = { version = "0.14", features = ["canvas", "svg", "tokio"] }
 thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["rt"] }
 tracing.workspace = true

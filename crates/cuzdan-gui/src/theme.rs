@@ -60,6 +60,12 @@ pub struct Palette {
     pub danger: Color,
     /// `asim_zemin`: %100 eşiği rozet zemini.
     pub danger_background: Color,
+    /// `uyari_dolgu`: bütçe göstergesinin %80–100 arasındaki dolgusu (grafik işareti, yazı değil).
+    pub warning_fill: Color,
+    /// Kategori paleti; sıra `CATEGORY_NAMES` ile aynı.
+    pub categories: [Color; 7],
+    /// Kategorisiz harcamaların grafik rengi (kesikli kenarla birlikte kullanılır).
+    pub uncategorized: Color,
 }
 
 /// Açık tema ("kâğıt ve mürekkep").
@@ -81,6 +87,17 @@ pub const LIGHT: Palette = Palette {
     warning_background: rgb(0xF7EBD2),
     danger: rgb(0x9E2A1F),
     danger_background: rgb(0xF6E1DC),
+    warning_fill: rgb(0xB07A12),
+    categories: [
+        rgb(0x2F6690),
+        rgb(0x8E4A1F),
+        rgb(0x3A7D44),
+        rgb(0x8E5572),
+        rgb(0x4F8A8B),
+        rgb(0xA3741F),
+        rgb(0x5D6B7A),
+    ],
+    uncategorized: rgb(0x857F75),
 };
 
 /// Koyu tema. M18'de Ayarlar ekranından seçilecek; değerler şimdiden belgeyle eşleşsin diye burada.
@@ -102,7 +119,64 @@ pub const DARK: Palette = Palette {
     warning_background: rgb(0x3A2E17),
     danger: rgb(0xF29A8E),
     danger_background: rgb(0x3D1F1B),
+    warning_fill: rgb(0xD9A441),
+    categories: [
+        rgb(0x6FA0C8),
+        rgb(0xD48A55),
+        rgb(0x6DB27A),
+        rgb(0xC08BA5),
+        rgb(0x7DB8B8),
+        rgb(0xD9AE5C),
+        rgb(0x93A1B0),
+    ],
+    uncategorized: rgb(0x6E6A63),
 };
+
+// --- Kategori renkleri --------------------------------------------------------------------
+
+/// Paletteki renklerin ait olduğu kategoriler (TOKENLAR.md, "Kategori paleti").
+pub const CATEGORY_NAMES: [&str; 7] = [
+    "Market",
+    "Faturalar",
+    "Yeme-İçme",
+    "Eğlence",
+    "Ulaşım",
+    "Sağlık",
+    "Abonelikler",
+];
+
+/// Bir kategorinin grafik rengi. Tanınan adlar tablodaki rengi alır; diğerleri adlarından
+/// türetilen sabit bir rengi.
+///
+/// [TASARIM] Belge "yeni bir kategori sıradaki rengi alır" diyor. "Sıra" ekrandaki sıra olsaydı
+/// renk aydan aya değişirdi (bu ay 3. olan Kira geçen ay 5.'ydi); kullanıcı rengi kategoriyle
+/// eşleştirmeyi öğrenemezdi. Bu yüzden sıra, adın baytlarından hesaplanan sabit bir sayıdır:
+/// aynı ad her ay, her ekranda aynı rengi alır. Renk hiçbir zaman tek başına anlam taşımaz,
+/// yanında hep kategori adı yazılıdır; iki kategorinin aynı rengi alması bu yüzden sorun değildir.
+/// Kullanıcının rengi kendisinin seçmesi Fikir Havuzu'nda.
+pub fn category_color(palette: Palette, name: &str) -> Color {
+    let index = CATEGORY_NAMES
+        .iter()
+        .position(|known| *known == name)
+        .unwrap_or_else(|| stable_index(name, palette.categories.len()));
+    palette
+        .categories
+        .get(index)
+        .copied()
+        .unwrap_or(palette.secondary)
+}
+
+// [OGREN] `wrapping_mul`/`wrapping_add`: taşma olunca başa sarar. Rust'ta `+` ve `*` hata
+// ayıklama (debug) derlemesinde taşınca PANİK eder; sürüm (release) derlemesinde sessizce sarar.
+// Burada sarmak istenen davranış (bir özet/hash hesabı) olduğu için bunu açıkça yazıyoruz;
+// böylece iki derleme de aynı sonucu verir.
+/// Adın baytlarından `0..count` aralığında sabit bir sayı (basit bir polinom hash).
+fn stable_index(name: &str, count: usize) -> usize {
+    let hash = name.bytes().fold(0_usize, |acc, byte| {
+        acc.wrapping_mul(31).wrapping_add(usize::from(byte))
+    });
+    hash.checked_rem(count).unwrap_or(0)
+}
 
 // --- Yazı tipleri -------------------------------------------------------------------------
 
@@ -297,6 +371,35 @@ mod tests {
         // TOKENLAR.md: vurgu #24507A.
         assert_eq!(LIGHT.accent, Color::from_rgb8(0x24, 0x50, 0x7A));
         assert_eq!(DARK.background, Color::from_rgb8(0x17, 0x16, 0x14));
+    }
+
+    #[test]
+    fn known_categories_use_the_table_colors() {
+        assert_eq!(
+            category_color(LIGHT, "Market"),
+            Color::from_rgb8(0x2F, 0x66, 0x90)
+        );
+        assert_eq!(
+            category_color(DARK, "Abonelikler"),
+            Color::from_rgb8(0x93, 0xA1, 0xB0)
+        );
+    }
+
+    #[test]
+    fn unknown_categories_get_a_stable_palette_color() {
+        let first = category_color(LIGHT, "Kira");
+        assert_eq!(
+            first,
+            category_color(LIGHT, "Kira"),
+            "her çağrıda aynı renk"
+        );
+        assert!(LIGHT.categories.contains(&first));
+        assert!(stable_index("Bağış", 7) < 7);
+        assert_eq!(
+            stable_index("herhangi", 0),
+            0,
+            "boş palette sıfıra bölme yok"
+        );
     }
 
     #[test]
