@@ -3,6 +3,8 @@
 //! Kurallar `config/kurallar.toml` dosyasından gelir (kodda kategori listesi yok). Eşleştirme
 //! `normalize` edilmiş metin üzerinde yapılır. Çakışma çözümü: ADR 0007.
 
+use std::fmt;
+
 use regex::Regex;
 use serde::Deserialize;
 
@@ -44,15 +46,63 @@ impl Matcher {
     // taşıma mı) derleyici tarafından denetlenmesi ve yukarıdaki üç türe ayrılması.
     /// Normalize edilmiş açıklamanın bu eşleştiriciye uyup uymadığı.
     pub fn matches(&self, normalized_text: &str) -> bool {
+        self.find(normalized_text).is_some()
+    }
+
+    // [OGREN] Dönen `&str` NEREDEN ödünç alınıyor? İki referans parametre var (`&self` ve
+    // `normalized_text`); ömür eleme kuralına göre metodlarda dönüş `&self`'in ömrünü alır.
+    // Burada doğru olan da bu: dönen kalıp kuralın içindeki `String`'tir, açıklamadan bir parça
+    // değil. Açıklamanın bir parçasını döndürseydik (`&normalized_text[..]`) derleyici hata verir,
+    // ömrü açıkça yazmamızı isterdi.
+    /// Açıklamaya uyan İLK kalıp ve eşleşme türü; hiçbiri uymazsa `None`.
+    pub fn find(&self, normalized_text: &str) -> Option<(MatchKind, &str)> {
         match self {
-            // `any`: closure herhangi bir öğe için `true` dönerse durur ve `true` verir.
+            // `find`: closure'ın `true` döndüğü ilk öğeyi verir; `any`'nin "hangisi?" sorusuna
+            // da cevap veren hâli.
             Matcher::Contains(patterns) => patterns
                 .iter()
-                .any(|pattern| normalized_text.contains(pattern.as_str())),
+                .find(|pattern| normalized_text.contains(pattern.as_str()))
+                .map(|pattern| (MatchKind::Contains, pattern.as_str())),
             Matcher::StartsWith(patterns) => patterns
                 .iter()
-                .any(|pattern| normalized_text.starts_with(pattern.as_str())),
-            Matcher::Regex(regex) => regex.is_match(normalized_text),
+                .find(|pattern| normalized_text.starts_with(pattern.as_str()))
+                .map(|pattern| (MatchKind::StartsWith, pattern.as_str())),
+            Matcher::Regex(regex) => regex
+                .is_match(normalized_text)
+                .then(|| (MatchKind::Regex, regex.as_str())),
+        }
+    }
+}
+
+/// Eşleşmenin türü (`kurallar.toml`'daki `iceren`, `baslar`, `regex`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchKind {
+    /// `iceren`: açıklama kalıbı içeriyor.
+    Contains,
+    /// `baslar`: açıklama kalıpla başlıyor.
+    StartsWith,
+    /// `regex`: açıklama düzenli ifadeye uyuyor.
+    Regex,
+}
+
+/// Bir açıklamanın NEDEN bir kategoriye düştüğü: hangi kural, hangi kalıp (`RuleSet::explain`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuleMatch<'a> {
+    /// Kuralın kategorisi.
+    pub category: &'a Category,
+    /// Eşleşme türü.
+    pub kind: MatchKind,
+    /// Eşleşen kalıp (normalize edilmiş hâliyle) ya da düzenli ifade.
+    pub pattern: &'a str,
+}
+
+/// Kullanıcıya gösterilen açıklama: `açıklama "migros" içeriyor`.
+impl fmt::Display for RuleMatch<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            MatchKind::Contains => write!(f, "açıklama \"{}\" içeriyor", self.pattern),
+            MatchKind::StartsWith => write!(f, "açıklama \"{}\" ile başlıyor", self.pattern),
+            MatchKind::Regex => write!(f, "açıklama '{}' düzenli ifadesine uyuyor", self.pattern),
         }
     }
 }
@@ -126,11 +176,38 @@ impl RuleSet {
     // tek adımda birleşimidir. `bool::then_some` ise `true` ise `Some(değer)`, değilse `None` verir.
     /// Açıklamaya uyan ilk kuralın kategorisini döndürür; hiçbiri uymazsa `None`.
     pub fn categorize(&self, description: &str) -> Option<&Category> {
+        self.explain(description).map(|found| found.category)
+    }
+
+    // [TASARIM] `categorize` bunun üzerine kurulu: "hangi kategori?" ile "neden?" aynı eşleştirme
+    // kodundan cevaplanır. İki ayrı döngü olsaydı biri değişip diğeri unutulduğunda arayüz,
+    // kategoriyi gerçekte veren kuraldan BAŞKA bir kuralı "neden" olarak gösterebilirdi.
+    /// Açıklamaya uyan ilk kural ve eşleşen kalıp; hiçbiri uymazsa `None`.
+    ///
+    /// # Örnek
+    /// ```
+    /// use cuzdan_core::rules::RuleSet;
+    ///
+    /// let rules = RuleSet::from_toml_str(
+    ///     "[[kural]]\nkategori = \"Market\"\niceren = [\"a101\", \"migros\"]\n",
+    /// )
+    /// .unwrap();
+    /// let found = rules.explain("MİGROS ANKARA").unwrap();
+    /// assert_eq!(found.category.name(), "Market");
+    /// assert_eq!(found.to_string(), "açıklama \"migros\" içeriyor");
+    /// ```
+    pub fn explain(&self, description: &str) -> Option<RuleMatch<'_>> {
         let normalized = normalize(description);
 
-        self.rules
-            .iter()
-            .find_map(|rule| rule.matcher.matches(&normalized).then_some(&rule.category))
+        self.rules.iter().find_map(|rule| {
+            rule.matcher
+                .find(&normalized)
+                .map(|(kind, pattern)| RuleMatch {
+                    category: &rule.category,
+                    kind,
+                    pattern,
+                })
+        })
     }
 
     // [OGREN] `&mut [Transaction]`: dilimi DEĞİŞTİREBİLİR ödünç alırız (mutable borrow). Aynı
@@ -499,6 +576,61 @@ mod tests {
         );
 
         assert_eq!(category_of(&set, "MARKET"), Some("Varsayılan".into()));
+    }
+
+    #[test]
+    fn explain_names_the_rule_and_the_pattern_that_matched() {
+        let rule_set = rules(
+            r#"
+            [[kural]]
+            kategori = "Yeme-İçme"
+            oncelik = 20
+            iceren = ["kahve", "kafe"]
+
+            [[kural]]
+            kategori = "Market"
+            baslar = ["migros"]
+
+            [[kural]]
+            kategori = "Ulaşım"
+            regex = '\btaksi\b'
+            "#,
+        );
+
+        let cafe = rule_set.explain("KAFE MOLA").unwrap();
+        assert_eq!(cafe.category.name(), "Yeme-İçme");
+        assert_eq!((cafe.kind, cafe.pattern), (MatchKind::Contains, "kafe"));
+        assert_eq!(cafe.to_string(), "açıklama \"kafe\" içeriyor");
+
+        let market = rule_set.explain("MİGROS ATAŞEHİR").unwrap();
+        assert_eq!(market.to_string(), "açıklama \"migros\" ile başlıyor");
+
+        let taxi = rule_set.explain("TAKSİ DURAĞI").unwrap();
+        assert_eq!(taxi.kind, MatchKind::Regex);
+        assert_eq!(taxi.pattern, r"\btaksi\b");
+
+        assert_eq!(rule_set.explain("BİLİNMEYEN POS"), None);
+    }
+
+    #[test]
+    fn explain_agrees_with_categorize() {
+        // Öncelik: aynı açıklama iki kurala uyuyor; "neden" kategoriyi VEREN kuralı göstermeli.
+        let rule_set = rules(
+            r#"
+            [[kural]]
+            kategori = "Market"
+            iceren = ["sok"]
+
+            [[kural]]
+            kategori = "Yeme-İçme"
+            oncelik = 20
+            iceren = ["kahveci"]
+            "#,
+        );
+        let description = "KAHVECİ ŞOK";
+        let found = rule_set.explain(description).unwrap();
+        assert_eq!(Some(found.category), rule_set.categorize(description));
+        assert_eq!(found.pattern, "kahveci");
     }
 
     #[test]
