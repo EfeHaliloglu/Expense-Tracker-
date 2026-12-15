@@ -53,6 +53,14 @@ pub trait TransactionRepository {
     /// Yalnızca kategori değişir: parmak izi (tarih, açıklama, tutar) aynı kalır, bu yüzden
     /// aynı ekstreyi yeniden içe aktarmak işlemi YENİDEN eklemez.
     fn set_category(&mut self, id: u32, category: &Category) -> Result<bool, RepositoryError>;
+
+    // [TASARIM] Ayrı bir metot, `set_category(id, Option<&Category>)` değil: atamak ve kaldırmak
+    // iki ayrı niyet. Mevcut çağıranların (CLI, TUI) hepsi atama yapıyor; `Option`'lı imza onları
+    // `Some(..)` yazmaya zorlardı ve "yanlışlıkla `None` geçip kategoriyi silmek" mümkün olurdu.
+    // Tek çağıran geri almadır (M16, ADR 0023).
+    /// `id`'li işlemin kategorisini kaldırır (işlem yeniden "kategorisiz" olur). İşlem bulunduysa
+    /// `true`, böyle bir `id` yoksa `false` döner.
+    fn clear_category(&mut self, id: u32) -> Result<bool, RepositoryError>;
 }
 
 // [OGREN] GENERİK FONKSİYON ve TRAIT SINIRI (trait bound): `R: TransactionRepository`
@@ -185,6 +193,16 @@ impl TransactionRepository for InMemoryRepository {
                 // Parametre ödünç (`&Category`) geldiği için sahipliği alamayız; saklamak için
                 // kopya şart (ucuz: kısa bir `String`).
                 transaction.category = Some(category.clone());
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    fn clear_category(&mut self, id: u32) -> Result<bool, RepositoryError> {
+        match self.stored.iter_mut().find(|t| t.id == id) {
+            Some(transaction) => {
+                transaction.category = None;
                 Ok(true)
             }
             None => Ok(false),

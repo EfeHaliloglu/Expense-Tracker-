@@ -328,6 +328,17 @@ impl TransactionRepository for SqliteRepository {
         Ok(changed > 0)
     }
 
+    fn clear_category(&mut self, id: u32) -> Result<bool, RepositoryError> {
+        let changed = self
+            .connection
+            .execute(
+                "UPDATE transactions SET category = NULL WHERE id = ?1",
+                rusqlite::params![id],
+            )
+            .map_err(storage_error)?;
+        Ok(changed > 0)
+    }
+
     fn find_uncategorized(&self) -> Result<Vec<Transaction>, RepositoryError> {
         self.query_transactions(
             &format!(

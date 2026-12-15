@@ -246,6 +246,22 @@ fn set_category_on_missing_id_reports_false_and_changes_nothing<R: TransactionRe
     assert_eq!(repo.find_uncategorized().unwrap().len(), 1);
 }
 
+fn clear_category_makes_the_transaction_uncategorized_again<R: TransactionRepository>(
+    repo: &mut R,
+) {
+    repo.save_many(&[nov(3, "MİGROS", -100)]).unwrap();
+    let id = repo.find_all().unwrap()[0].id;
+    repo.set_category(id, &Category::new("Market").unwrap())
+        .unwrap();
+    assert!(repo.find_uncategorized().unwrap().is_empty());
+
+    assert!(repo.clear_category(id).unwrap());
+    let uncategorized = repo.find_uncategorized().unwrap();
+    assert_eq!(uncategorized.len(), 1);
+    assert_eq!(uncategorized[0].description, "MİGROS");
+    assert!(!repo.clear_category(9_999).unwrap(), "olmayan id hata değil");
+}
+
 fn recategorized_transaction_is_not_imported_again<R: TransactionRepository>(repo: &mut R) {
     let statement = vec![nov(3, "BİLİNMEYEN", -100)];
     repo.save_many(&statement).unwrap();
@@ -428,6 +444,10 @@ macro_rules! repository_contract_tests {
             #[test]
             fn set_category_on_missing_id_reports_false_and_changes_nothing() {
                 super::set_category_on_missing_id_reports_false_and_changes_nothing(&mut $make);
+            }
+            #[test]
+            fn clear_category_makes_the_transaction_uncategorized_again() {
+                super::clear_category_makes_the_transaction_uncategorized_again(&mut $make);
             }
             #[test]
             fn recategorized_transaction_is_not_imported_again() {

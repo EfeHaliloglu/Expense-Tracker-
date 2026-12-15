@@ -28,7 +28,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M13 — Masaüstü iskeleti (`cuzdan-gui`)
 - [x] M14 — Özet ekranı ve grafikler
 - [x] M15 — İşlemler tablosu
-- [ ] M16 — Kategorisiz kutusu ve kurallar
+- [ ] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
+- [ ] M16b — Kurallar ekranı
 - [ ] M17 — İçe aktarma akışı ve arka plan görevleri
 - [ ] M18 — Bütçe, ayarlar ve son cila
 
@@ -69,7 +70,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 | M13 | Masaüstü iskeleti | iced'de `Message`/`update`/`view`, `Element<'_, M>`, `Task` | Aynı çekirdeğe ikinci arayüz adaptörü |
 | M14 | Özet ve grafikler | trait uygulama (`canvas::Program`), önbellek | Veri modelini çizimden ayırmak |
 | M15 | İşlemler tablosu | `Ord`/`sort_by`, iterator zinciri, ödünç alınan görünüm | Büyük listede ölçülmüş performans |
-| M16 | Kategorisiz kutusu ve kurallar | komut nesneleri, `VecDeque` | Geri alma (undo), kuru çalıştırma (dry-run) önizleme |
+| M16a | Kategorisiz kutusu, önizleme, geri alma | komut nesneleri, `VecDeque` | Geri alma (undo), kuru çalıştırma (dry-run) önizleme |
+| M16b | Kurallar ekranı | ödünç alan açıklama yapıları | Kural sırasını görünür kılmak |
 | M17 | İçe aktarma ve arka plan görevleri | `Subscription`, iptal, `spawn_blocking` | İki aşamalı onay akışı |
 | M18 | Bütçe, ayarlar, son cila | TOML yazma, `cfg` öznitelikleri | Erişilebilirlik, paketleme |
 
@@ -602,6 +604,11 @@ tamsayı kuruştan piksel koordinatına güvenli dönüşüm.
 
 **Amaç:** Kategorisiz işlemleri hızla sınıflandırmak ve kural yazmayı güvenli kılmak.
 
+> **Bölündü (M16 başında):** **M16a** kategorisiz kutusu, kural oluşturma, canlı önizleme ve geri
+> alma; aşağıdaki iki kabul kriteri ona aittir. **M16b** Kurallar ekranıdır (liste, kural başına bu
+> ayki eşleşme sayısı, bir açıklamayı deneme ve "eşleşirdi, sırası gelmedi"). M16b salt okunurdur
+> ve M16a'ya bağlı değildir; bölmek her iki parçayı da tek oturumda bitirilebilir tutar.
+
 **Yapılacaklar**
 - Kategorisiz kutusu: tek tek ilerleyen akış, `1`–`9` ile hızlı kategori.
 - Kural oluşturma: kaydetmeden önce canlı önizleme ("bu kural 14 işlemle daha eşleşecek").
@@ -612,7 +619,7 @@ tamsayı kuruştan piksel koordinatına güvenli dönüşüm.
 **Tasarım kavramları:** Kuru çalıştırma (dry-run), geri alınabilir işlemler, yan etkiyi sona bırakmak.
 
 **ADR'ler**
-- `0020`: Geri alma modeli
+- `0023`: Geri alma modeli (planda `0020` yazıyordu; o numara M14'te kullanıldı)
 
 **Kabul kriterleri**
 - Önizleme sayısı ile kayıt sonrası gerçek sayı aynı (test).
