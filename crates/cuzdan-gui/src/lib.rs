@@ -12,6 +12,7 @@ pub mod format;
 mod icon;
 mod plot;
 pub mod state;
+pub mod table;
 pub mod theme;
 mod view;
 
