@@ -5,7 +5,7 @@
 //! başka bir `Palette` değeri seçmek demektir.
 
 use iced::font::{Family, Weight};
-use iced::widget::{button, container};
+use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Font, Theme};
 
 // [OGREN] `const fn`: derleme zamanında çalıştırılabilen fonksiyon. Aşağıdaki `LIGHT` ve `DARK`
@@ -229,6 +229,8 @@ pub mod size {
     pub const TITLE_XL: f32 = 28.0;
     /// `rakam_l`: özet şeridindeki tutarlar.
     pub const FIGURE_L: f32 = 26.0;
+    /// `rakam_m`: seçili işlem tutarı.
+    pub const FIGURE_M: f32 = 22.0;
     /// `ekran`: üst çubuktaki ekran adı.
     pub const SCREEN: f32 = 18.0;
     /// `vurgulu`: önemli tek satır.
@@ -341,6 +343,77 @@ pub fn nav_button(
             background,
             text_color: palette.ink,
             border: Border::default().rounded(radius::CONTROL),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// Giriş kutusu (arama, "en az" tutar). `invalid` ise kenarlık `asim` rengindedir.
+pub fn input(
+    palette: Palette,
+    invalid: bool,
+) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |_theme, status| {
+        let border_color = match status {
+            _ if invalid => palette.danger,
+            text_input::Status::Focused { .. } => palette.accent,
+            text_input::Status::Hovered => palette.secondary,
+            text_input::Status::Active | text_input::Status::Disabled => palette.rule,
+        };
+        text_input::Style {
+            background: Background::Color(palette.surface),
+            border: Border::default()
+                .rounded(radius::CONTROL)
+                .width(1)
+                .color(border_color),
+            icon: palette.tertiary,
+            placeholder: palette.tertiary,
+            value: palette.ink,
+            selection: palette.selected,
+        }
+    }
+}
+
+/// Süzgeç düğmesi ("çip"): seçiliyse mürekkep zemin, değilse ince kenarlık.
+pub fn chip(palette: Palette, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (background, text_color, border_color) = if active {
+            (Some(palette.ink), palette.background, palette.ink)
+        } else if hovered {
+            (Some(palette.selected), palette.ink, palette.rule)
+        } else {
+            (None, palette.ink, palette.rule)
+        };
+        button::Style {
+            background: background.map(Background::Color),
+            text_color,
+            border: Border::default()
+                .rounded(radius::CONTROL)
+                .width(1)
+                .color(border_color),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// Tablo satırı: seçiliyse `secili` zemin, üzerine gelince hafif zemin.
+pub fn table_row(
+    palette: Palette,
+    selected: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let background = if selected {
+            Some(palette.selected)
+        } else if hovered {
+            Some(palette.sidebar)
+        } else {
+            None
+        };
+        button::Style {
+            background: background.map(Background::Color),
+            text_color: palette.ink,
             ..button::Style::default()
         }
     }

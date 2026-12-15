@@ -104,6 +104,9 @@ enum Command {
         /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
         #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
+        /// İşlemler ekranında "kategorinin nedeni" için kural dosyası (yoksa neden gösterilmez).
+        #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
+        rules: PathBuf,
     },
     /// HTTP API sunucusunu başlatır (JSON). Anahtar `CUZDAN_API_KEY` ortam değişkeninden okunur.
     Api {
@@ -208,7 +211,7 @@ fn main() -> Result<()> {
         } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
         Command::Bicimler { config } => run_formats(&config)?,
         Command::Tui { rules, budget } => run_tui(&cli.db, &rules, &budget)?,
-        Command::Gui { budget } => run_gui(&cli.db, &budget)?,
+        Command::Gui { budget, rules } => run_gui(&cli.db, &budget, &rules)?,
         Command::Api {
             address,
             config,
@@ -469,9 +472,10 @@ fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> 
 // [TASARIM] Okuma komutları veritabanı dosyasını OLUŞTURMAZ (M05 kuralı): `rapor` gibi
 // komutlar dosya yoksa hata verir. Arayüzde hata yerine boş bir bellek deposu açıyoruz ki
 // kullanıcı "Defter boş" ilk açılış ekranını görsün. Dosya ilk `ice-aktar` ile oluşur.
-fn run_gui(db_path: &Path, budget_path: &Path) -> Result<()> {
+fn run_gui(db_path: &Path, budget_path: &Path, rules_path: &Path) -> Result<()> {
     let config = cuzdan_gui::GuiConfig {
         budget: load_budget_or_default(budget_path)?,
+        rules: load_rules_or_default(rules_path)?,
         // Yalnızca dosya adı (`cuzdan.db`); yolun dosya adı yoksa (ör. `..`) tam yol.
         database_label: db_path.file_name().map_or_else(
             || db_path.display().to_string(),
@@ -487,6 +491,16 @@ fn run_gui(db_path: &Path, budget_path: &Path) -> Result<()> {
         cuzdan_gui::run(InMemoryRepository::new(), config)?;
     }
     Ok(())
+}
+
+/// Arayüz için kural dosyası isteğe bağlıdır: yoksa boş küme (neden "hiçbir kural eşleşmedi" olur).
+/// Dosya VARSA ama hatalıysa hata verilir: sessizce boş kümeyle açılmak, kullanıcıya bütün
+/// işlemleri "elle atanmış" gibi gösterirdi.
+fn load_rules_or_default(rules_path: &Path) -> Result<RuleSet> {
+    if !rules_path.exists() {
+        return Ok(RuleSet::default());
+    }
+    load_rules(rules_path)
 }
 
 /// Bütçe dosyası isteğe bağlıdır: yoksa boş bütçe (özet/bütçe bölümü boş kalır).
@@ -776,7 +790,10 @@ mod tests {
     fn gui_subcommand_has_budget_default() {
         let cli = Cli::try_parse_from(["cuzdan", "gui"]).unwrap();
         match cli.command {
-            Command::Gui { budget } => assert_eq!(budget, paths::config_file("butce.toml")),
+            Command::Gui { budget, rules } => {
+                assert_eq!(budget, paths::config_file("butce.toml"));
+                assert_eq!(rules, paths::config_file("kurallar.toml"));
+            }
             _ => panic!("gui ayrıştırılamadı"),
         }
     }

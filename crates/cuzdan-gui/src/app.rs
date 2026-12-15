@@ -10,7 +10,9 @@ use chrono::{Local, NaiveDate};
 use cuzdan_core::budget::Budget;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::repository::TransactionRepository;
+use cuzdan_core::rules::RuleSet;
 use iced::keyboard::{self, Key, key::Named};
+use iced::widget::operation::{self, AbsoluteOffset};
 use iced::{Size, Subscription, Task, Theme, window};
 use thiserror::Error;
 
@@ -34,6 +36,8 @@ pub struct GuiConfig {
     /// Kenar çubuğunun altında gösterilen veritabanı adı (ör. `cuzdan.db`). Tam yol değil:
     /// dar sütuna sığmaz ve ekran görüntüsünde kullanıcı adını gösterir.
     pub database_label: String,
+    /// Kategori kuralları: İşlemler ekranındaki "kategorinin nedeni" için (boş olabilir).
+    pub rules: RuleSet,
 }
 
 /// Masaüstü uygulaması çalışırken oluşabilecek hatalar.
@@ -88,7 +92,7 @@ where
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        view::view(&self.state, &self.config.database_label, &self.caches)
+        view::view(&self.state, &self.config, &self.caches)
     }
 
     // [OGREN] `Effect` → `Task`: `update` yalnızca NE yapılacağını söyler (`Effect::Load(ay)`),
@@ -105,6 +109,19 @@ where
                     self.state.today,
                 ),
                 Message::Loaded,
+            ),
+            // [OGREN] Widget İŞLEMLERİ (operations): odak ve kaydırma, widget'ın kendi iç
+            // durumudur; `State`'te değil iced'in widget ağacında yaşar. Onlara bir kimlikle
+            // (`Id`) ulaşılır ve istek bir `Task` olarak verilir. Böylece `update` saf kalır:
+            // yalnızca "şuraya kaydır" der, kaydırmayı çerçeve yapar.
+            Effect::FocusSearch => operation::focus(view::SEARCH_ID),
+            Effect::ScrollTableTo(y) => operation::scroll_to(
+                view::TABLE_ID,
+                // `x: None`: yatay konuma dokunma.
+                AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
             ),
         }
     }
@@ -174,14 +191,25 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
     if modifiers.control() || modifiers.alt() || modifiers.logo() {
         return None;
     }
+    // [DIKKAT] Buraya yalnızca hiçbir widget'ın YAKALAMADIĞI tuşlar gelir (`keyboard::listen`,
+    // `Status::Ignored`). Arama kutusuna yazılan `j` ya da `1` kutuya gider, kısayol olmaz. `Esc`
+    // de kutu odaktayken kutunun kendisi tarafından yakalanır (odaktan çıkar); aramayı temizlemek
+    // için ikinci bir `Esc` gerekir.
     match key {
         Key::Named(Named::ArrowLeft) => Some(Message::PreviousMonth),
         Key::Named(Named::ArrowRight) => Some(Message::NextMonth),
-        Key::Character(character) => character
-            .parse::<usize>()
-            .ok()
-            .and_then(Screen::from_number)
-            .map(Message::Navigate),
+        Key::Named(Named::Enter) => Some(Message::ToggleDetail),
+        Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Character(character) => match character.as_str() {
+            "j" => Some(Message::SelectNext),
+            "k" => Some(Message::SelectPrevious),
+            "/" => Some(Message::FocusSearch),
+            other => other
+                .parse::<usize>()
+                .ok()
+                .and_then(Screen::from_number)
+                .map(Message::Navigate),
+        },
         _ => None,
     }
 }
@@ -269,12 +297,25 @@ mod tests {
         assert!(map_key(letter).is_none());
     }
 
+    #[test]
+    fn table_keys() {
+        let key = |text: &str| map_key(press(Key::Character(text.into()), Modifiers::empty()));
+        assert!(matches!(key("j"), Some(Message::SelectNext)));
+        assert!(matches!(key("k"), Some(Message::SelectPrevious)));
+        assert!(matches!(key("/"), Some(Message::FocusSearch)));
+        let enter = press(Key::Named(Named::Enter), Modifiers::empty());
+        assert!(matches!(map_key(enter), Some(Message::ToggleDetail)));
+        let escape = press(Key::Named(Named::Escape), Modifiers::empty());
+        assert!(matches!(map_key(escape), Some(Message::Escape)));
+    }
+
     #[tokio::test]
     async fn background_load_reads_through_the_port() {
         let repo = Arc::new(Mutex::new(InMemoryRepository::new()));
         let config = Arc::new(GuiConfig {
             budget: Budget::default(),
             database_label: "bellek".to_string(),
+            rules: RuleSet::default(),
         });
         let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
         let loaded = load_in_background(repo, config, None, today).await;

@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use iced::widget::{
     Space, button, canvas, column, container, rich_text, row, scrollable, span, svg, text,
+    text_input,
 };
 use iced::{Alignment, Color, Element, Length, Padding, never};
 
@@ -15,14 +16,17 @@ use cuzdan_core::budget::{BudgetLevel, BudgetStatus};
 use cuzdan_core::money::{Money, group_thousands};
 use cuzdan_core::percent::Percent;
 use cuzdan_core::report::MonthlyReport;
+use cuzdan_core::rules::RuleSet;
+use cuzdan_core::transaction::Transaction;
 
-use crate::app::APP_NAME;
+use crate::app::{APP_NAME, GuiConfig};
 use crate::chart::{self, Fraction};
 use crate::data::Snapshot;
 use crate::format::{self, AmountText, Sign};
 use crate::icon;
 use crate::plot::{Bar, Caches, Gauge, SpendingLine};
 use crate::state::{Data, Message, Screen, State};
+use crate::table::{self, CategoryFilter, Direction, Reason, SortColumn, Viewport};
 use crate::theme::{self, Palette, size, space};
 
 // [OGREN] `Element<'a, Message>`: iced'de her widget sonunda bu tipe dönüşür. `'a` ömrü, widget
@@ -37,17 +41,17 @@ use crate::theme::{self, Palette, size, space};
 /// Bütün pencere: kenar çubuğu + üst çubuk + seçili ekran.
 pub fn view<'a>(
     state: &'a State,
-    database_label: &'a str,
+    config: &'a GuiConfig,
     caches: &'a Caches,
 ) -> Element<'a, Message> {
     let palette = theme::LIGHT;
 
-    let main = column![header(state, palette), body(state, caches, palette)]
+    let main = column![header(state, palette), body(state, config, caches, palette)]
         .width(Length::Fill)
         .height(Length::Fill);
 
     row![
-        sidebar(state, palette, database_label),
+        sidebar(state, palette, &config.database_label),
         container(main)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -336,7 +340,27 @@ fn month_switcher<'a>(
 
 // --- Gövde --------------------------------------------------------------------------------------
 
-fn body<'a>(state: &'a State, caches: &'a Caches, palette: Palette) -> Element<'a, Message> {
+fn body<'a>(
+    state: &'a State,
+    config: &'a GuiConfig,
+    caches: &'a Caches,
+    palette: Palette,
+) -> Element<'a, Message> {
+    // İşlemler ekranı kendi kaydırmasını yönetir (araç satırı ve başlık sabit, yalnızca satırlar
+    // kayar); bu yüzden dıştaki `scrollable`'a konmaz.
+    if let (Data::Ready { snapshot, .. }, Screen::Transactions) = (&state.data, state.screen) {
+        return container(transactions(state, snapshot, &config.rules, palette))
+            .padding(Padding {
+                top: space::XL,
+                right: space::PAGE,
+                bottom: space::L,
+                left: space::PAGE,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
+    }
+
     let content: Element<'a, Message> = match (&state.data, state.screen) {
         (Data::Loading, Screen::Summary) => loading_summary(palette),
         (Data::Loading, _) => centered_note("Yükleniyor…", palette),
@@ -907,6 +931,418 @@ fn top_expenses(report: &MonthlyReport, palette: Palette) -> Element<'_, Message
     );
 
     rows.into()
+}
+
+// --- İşlemler ----------------------------------------------------------------------------------
+
+/// Arama kutusunun kimliği: `/` tuşu odağı buraya verir (`Effect::FocusSearch`).
+pub const SEARCH_ID: &str = "islemler-arama";
+/// Tablonun kaydırma alanının kimliği: `j`/`k` seçimi görünür tutmak için kaydırır.
+pub const TABLE_ID: &str = "islemler-tablo";
+
+/// Sütun genişlikleri: başlık ile satırlar aynı değerleri kullanır ki hizalı kalsın.
+const DATE_WIDTH: f32 = 72.0;
+const CATEGORY_WIDTH: f32 = 150.0;
+const AMOUNT_WIDTH: f32 = 120.0;
+const DETAIL_WIDTH: f32 = 340.0;
+
+/// İşlemler ekranı: araç satırı, süzgeç düğmeleri, tablo ve (açıksa) ayrıntı paneli.
+fn transactions<'a>(
+    state: &'a State,
+    snapshot: &'a Snapshot,
+    rules: &'a RuleSet,
+    palette: Palette,
+) -> Element<'a, Message> {
+    // [OGREN] `rows` yerel bir `Vec`, ama içindeki referanslar `'a` ömürlü: `state`'in içindeki
+    // işlemleri gösterirler. Aşağıdaki widget'lar `rows` VEKTÖRÜNÜ değil, işlemleri ödünç alır
+    // (`t.description.as_str()`); bu yüzden vektör fonksiyon sonunda düşse de ağaç geçerli kalır.
+    // Vektörün kendisinden ödünç alsaydık (`&rows[..]` bir widget'a verilseydi) derleyici
+    // "returns a value referencing data owned by the current function" derdi.
+    let rows = state.visible_rows();
+    let (count, total) = table::totals(&rows);
+    let total_text = format::amount(total, Sign::NegativeOnly, true);
+
+    let toolbar = row![
+        text_input("Açıklamada ara   /", &state.table.query.search)
+            .id(SEARCH_ID)
+            .on_input(Message::SearchChanged)
+            .padding(Padding::from([7.0, 10.0]))
+            .size(size::BODY)
+            .width(280)
+            .style(theme::input(palette, false)),
+        text_input("En az ₺", &state.table.min_amount_text)
+            .on_input(Message::MinAmountChanged)
+            .padding(Padding::from([7.0, 10.0]))
+            .size(size::BODY)
+            .font(theme::MONO)
+            .width(120)
+            .style(theme::input(palette, state.table.min_amount_invalid())),
+        Space::new().width(Length::Fill),
+        text(format!("{count} işlem"))
+            .size(size::SMALL)
+            .color(palette.secondary),
+        rich_text([
+            span(total_text.main).color(palette.ink),
+            span(total_text.cents).color(palette.tertiary),
+        ])
+        .font(theme::MONO_MEDIUM)
+        .size(size::BODY)
+        .on_link_click(never),
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center);
+
+    let mut content = column![
+        toolbar,
+        category_chips(snapshot, &state.table.query.category, palette)
+    ]
+    .spacing(space::M);
+    if state.table.min_amount_invalid() {
+        content = content.push(
+            text("Tutar anlaşılmadı. Örnek: 500 ya da 1.250,50")
+                .size(size::SMALL)
+                .color(palette.danger),
+        );
+    }
+
+    let selected = state
+        .table
+        .selected
+        .and_then(|id| snapshot.table.transactions().iter().find(|t| t.id == id));
+    let table_view = transaction_table(state, snapshot, &rows, palette);
+    let main: Element<'a, Message> = match selected {
+        Some(transaction) if state.table.detail_open => row![
+            table_view,
+            vline(palette.rule),
+            detail(transaction, rules, palette)
+        ]
+        .spacing(space::L)
+        .height(Length::Fill)
+        .into(),
+        _ => table_view,
+    };
+
+    content.push(main).height(Length::Fill).into()
+}
+
+/// Kategori süzgeç düğmeleri: Tümü, Kategorisiz ve ayda geçen kategoriler.
+fn category_chips<'a>(
+    snapshot: &'a Snapshot,
+    active: &CategoryFilter,
+    palette: Palette,
+) -> Element<'a, Message> {
+    let chip = |label: &'a str, filter: CategoryFilter| {
+        let is_active = *active == filter;
+        button(text(label).size(size::SMALL).font(theme::SANS_MEDIUM))
+            .padding(Padding::from([4.0, 10.0]))
+            .on_press(Message::FilterCategory(filter))
+            .style(theme::chip(palette, is_active))
+    };
+
+    let mut chips = row![
+        chip("Tümü", CategoryFilter::All),
+        chip("Kategorisiz", CategoryFilter::Uncategorized),
+    ]
+    .spacing(space::S);
+    for category in table::categories(snapshot.table.transactions()) {
+        // [OGREN] `category.clone()` burada gerçekten gerekli: mesaj (`FilterCategory`) düğmenin
+        // içinde SAKLANIR ve her tıklamada kopyalanır; ödünç alınmış bir `&Category` taşıyamaz,
+        // çünkü mesajlar `'static` olmalı (bkz. M13, `Message` neden `Clone`). Kategori sayısı kadar
+        // küçük bir kopya, her çizimde.
+        chips = chips.push(chip(
+            category.name(),
+            CategoryFilter::Only(category.clone()),
+        ));
+    }
+    // `wrap`: sığmayan düğmeler alt satıra geçer (kategori çoksa yatay taşma olmaz).
+    chips.wrap().vertical_spacing(space::S).into()
+}
+
+/// Tablo: sabit başlık + yalnızca görünen satırları üreten kaydırma alanı.
+fn transaction_table<'a>(
+    state: &'a State,
+    snapshot: &Snapshot,
+    rows: &[&'a Transaction],
+    palette: Palette,
+) -> Element<'a, Message> {
+    let sort = state.table.query.sort;
+    let header_cell = |label: &'static str, column: Option<SortColumn>, width: Length, align| {
+        let arrow = match column {
+            Some(column) if column == sort.column => match sort.direction {
+                Direction::Ascending => " ↑",
+                Direction::Descending => " ↓",
+            },
+            _ => "",
+        };
+        let label = text(format!("{label}{arrow}"))
+            .size(size::SMALL)
+            .font(theme::SANS_MEDIUM)
+            .color(palette.secondary)
+            .width(Length::Fill)
+            .align_x(align);
+        match column {
+            Some(column) => button(label)
+                .padding(0)
+                .width(width)
+                .on_press(Message::SortBy(column))
+                .style(theme::nav_button(palette, false))
+                .into(),
+            None => Element::from(container(label).width(width)),
+        }
+    };
+    let header = column![
+        row![
+            header_cell(
+                "Tarih",
+                Some(SortColumn::Date),
+                Length::Fixed(DATE_WIDTH),
+                Alignment::Start
+            ),
+            header_cell("Açıklama", None, Length::Fill, Alignment::Start),
+            header_cell(
+                "Kategori",
+                None,
+                Length::Fixed(CATEGORY_WIDTH),
+                Alignment::Start
+            ),
+            header_cell(
+                "Tutar",
+                Some(SortColumn::Amount),
+                Length::Fixed(AMOUNT_WIDTH),
+                Alignment::End
+            ),
+        ]
+        .spacing(space::M)
+        .padding(Padding::from([space::S, space::S])),
+        hline(palette.ink),
+    ];
+
+    if rows.is_empty() {
+        let (title, hint) = if snapshot.table.transactions().is_empty() {
+            (
+                "Bu ayda işlem yok.",
+                "Ay seçiciyle başka bir aya geçebilirsin.",
+            )
+        } else {
+            (
+                "Bu süzgeçle eşleşen işlem yok.",
+                "Aramayı temizlemek için Esc'e bas, \"Tümü\" süzgecini seç ya da \"En az\" kutusunu boşalt.",
+            )
+        };
+        return column![
+            header,
+            container(
+                column![
+                    text(title)
+                        .font(theme::SANS_SEMIBOLD)
+                        .size(size::BODY)
+                        .color(palette.ink),
+                    text(hint).size(size::SMALL).color(palette.secondary),
+                ]
+                .spacing(space::XS)
+            )
+            .padding(Padding::from([space::L, space::S])),
+        ]
+        .width(Length::Fill)
+        .into();
+    }
+
+    // Satır penceresi: yalnızca görünen satırlar (+ fazlası) kurulur; üstte ve altta kalanların
+    // yerini aynı yükseklikte boşluk tutar (bkz. `table::visible_rows`, ADR 0022).
+    let window = table::visible_rows(rows.len(), state.table.viewport);
+    let above = table::row_top(window.start);
+    let below = table::row_top(rows.len()) - table::row_top(window.end);
+
+    let mut body = column![Space::new().height(above)];
+    // `get(range)`: aralık dışındaysa panik yerine `None`; `unwrap_or_default` boş dilim verir.
+    for transaction in rows.get(window).unwrap_or_default() {
+        let is_selected = state.table.selected == Some(transaction.id);
+        body = body.push(table_row(transaction, is_selected, palette));
+    }
+    body = body.push(Space::new().height(below));
+
+    let scroll = scrollable(body)
+        .id(TABLE_ID)
+        .on_scroll(|viewport| {
+            Message::TableScrolled(Viewport {
+                offset: viewport.absolute_offset().y,
+                height: viewport.bounds().height,
+            })
+        })
+        .height(Length::Fill);
+
+    column![header, scroll]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+/// Tek bir tablo satırı. Yüksekliği tam `ROW_HEIGHT`: satır penceresi hesabı buna dayanır.
+fn table_row<'a>(
+    transaction: &'a Transaction,
+    selected: bool,
+    palette: Palette,
+) -> Element<'a, Message> {
+    let amount = format::amount(transaction.amount, Sign::NegativeOnly, false);
+    let amount_color = if transaction.amount.is_negative() {
+        palette.ink
+    } else {
+        palette.income
+    };
+    let category: Element<'a, Message> = match &transaction.category {
+        Some(category) => text(category.name())
+            .size(size::SMALL)
+            .color(palette.secondary)
+            .into(),
+        None => text("Kategorisiz")
+            .size(size::SMALL)
+            .font(theme::SANS_MEDIUM)
+            .color(palette.warning)
+            .into(),
+    };
+
+    let cells = row![
+        text(format::short_date(transaction.date))
+            .font(theme::MONO)
+            .size(size::SMALL)
+            .color(palette.secondary)
+            .width(DATE_WIDTH),
+        text(transaction.description.as_str())
+            .font(theme::MONO)
+            .size(size::BODY)
+            .color(palette.ink)
+            .wrapping(text::Wrapping::None)
+            .width(Length::Fill),
+        container(category).width(CATEGORY_WIDTH).clip(true),
+        rich_text([
+            span(amount.main).color(amount_color),
+            span(amount.cents).color(palette.tertiary),
+        ])
+        .font(theme::MONO)
+        .size(size::BODY)
+        .width(AMOUNT_WIDTH)
+        .align_x(Alignment::End)
+        .on_link_click(never),
+    ]
+    .spacing(space::M)
+    .padding(Padding::from([0.0, space::S]))
+    .align_y(Alignment::Center)
+    .height(table::ROW_HEIGHT - 1.0)
+    .clip(true);
+
+    column![
+        button(cells)
+            .padding(0)
+            .width(Length::Fill)
+            .on_press(Message::Select(transaction.id))
+            .style(theme::table_row(palette, selected)),
+        hline(palette.hairline),
+    ]
+    .into()
+}
+
+/// Ayrıntı paneli: seçili işlem ve kategorisinin nedeni.
+fn detail<'a>(
+    transaction: &'a Transaction,
+    rules: &'a RuleSet,
+    palette: Palette,
+) -> Element<'a, Message> {
+    let amount = format::amount(transaction.amount, Sign::NegativeOnly, true);
+    let amount_color = if transaction.amount.is_negative() {
+        palette.ink
+    } else {
+        palette.income
+    };
+    let label = |content: &'static str| text(content).size(size::SMALL).color(palette.secondary);
+
+    let category = transaction
+        .category
+        .as_ref()
+        .map_or("Kategorisiz", |category| category.name());
+
+    let mut panel = column![
+        row![
+            text("Ayrıntı")
+                .font(theme::SANS_SEMIBOLD)
+                .size(size::BODY)
+                .color(palette.ink)
+                .width(Length::Fill),
+            button(text("Kapat  Enter").size(size::SMALL))
+                .padding(Padding::from([2.0, 8.0]))
+                .on_press(Message::ToggleDetail)
+                .style(theme::secondary_button(palette)),
+        ]
+        .align_y(Alignment::Center),
+        hline(palette.rule),
+        text(format::long_date(transaction.date))
+            .size(size::SMALL)
+            .color(palette.secondary),
+        text(transaction.description.as_str())
+            .font(theme::MONO)
+            .size(size::EMPHASIS)
+            .color(palette.ink),
+        rich_text([
+            span(amount.main).color(amount_color),
+            span(amount.cents).color(palette.tertiary),
+        ])
+        .font(theme::MONO_MEDIUM)
+        .size(size::FIGURE_M)
+        .on_link_click(never),
+        hline(palette.hairline),
+        label("Kategori"),
+        text(category)
+            .font(theme::SANS_MEDIUM)
+            .size(size::BODY)
+            .color(palette.ink),
+        label("Neden bu kategori?"),
+        text(reason_text(transaction, rules))
+            .size(size::BODY)
+            .color(palette.ink),
+    ]
+    .spacing(space::S);
+
+    if let Some(original) = &transaction.original {
+        panel = panel.push(label("Orijinal tutar")).push(
+            text(original.to_string())
+                .font(theme::MONO)
+                .size(size::BODY)
+                .color(palette.ink),
+        );
+    }
+
+    panel = panel
+        .push(hline(palette.hairline))
+        .push(
+            text(format!("Kayıt no: {}", transaction.id))
+                .font(theme::MONO)
+                .size(size::SMALL)
+                .color(palette.tertiary),
+        )
+        .push(
+            text("j / k: önceki ve sonraki işlem")
+                .size(size::LABEL)
+                .color(palette.tertiary),
+        );
+
+    container(panel).width(DETAIL_WIDTH).into()
+}
+
+/// "Neden bu kategori?" sorusunun cevabı (`table::reason`).
+fn reason_text(transaction: &Transaction, rules: &RuleSet) -> String {
+    match table::reason(transaction, rules) {
+        Reason::Rule(found) => format!("Kural: {found}."),
+        Reason::Differs(found) => format!(
+            "Bugünkü kurallar \"{}\" diyor ({found}). Bu işlem elle ya da eski kurallarla \
+             sınıflandırılmış.",
+            found.category
+        ),
+        Reason::Manual => "Hiçbir kural eşleşmiyor; kategori elle atanmış.".to_string(),
+        Reason::NowMatches(found) => format!(
+            "Kategorisiz kaydedilmiş, ama bugün bir kural eşleşiyor: \"{}\" ({found}).",
+            found.category
+        ),
+        Reason::NoRule => "Hiçbir kural eşleşmedi.".to_string(),
+    }
 }
 
 /// Boş veritabanı: "Defter boş" ekranı (EKRANLAR.md, bölüm 8).

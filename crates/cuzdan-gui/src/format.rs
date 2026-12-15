@@ -130,6 +130,11 @@ pub fn short_date(date: NaiveDate) -> String {
     format!("{} {short}", date.day())
 }
 
+/// Uzun tarih: "12 Aralık 2026" (ayrıntı paneli).
+pub fn long_date(date: NaiveDate) -> String {
+    format!("{} {}", date.day(), month_title(YearMonth::of(date)))
+}
+
 /// Ay seçicinin altındaki küçük satır: ay sürüyorsa "1–15 Aralık · ay sürüyor", bittiyse
 /// "31 gün", gelecekteyse (saat yanlış ya da ekstrede ileri tarih) yalnızca gün sayısı.
 pub fn month_progress(month: YearMonth, today: NaiveDate) -> String {
@@ -209,6 +214,12 @@ mod tests {
         assert_eq!(period(month("2026-11"), 15), "1–15 Kasım");
         assert_eq!(period(month("2026-02"), 31), "1–28 Şubat");
         assert_eq!(period(month("2026-02"), 0), "1–1 Şubat");
+    }
+
+    #[test]
+    fn long_date_is_turkish() {
+        let date = NaiveDate::from_ymd_opt(2026, 2, 3).unwrap();
+        assert_eq!(long_date(date), "3 Şubat 2026");
     }
 
     #[test]
