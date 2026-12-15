@@ -1,8 +1,9 @@
-//! Ölçüm: 100.000 sentetik işlemin üçte biri kategorisizken Kategorisiz kutusunun maliyeti.
+//! Ölçüm: 100.000 sentetik işlemin üçte biri kategorisizken Kategorisiz kutusunun maliyeti ve
+//! Kurallar ekranının kural başına sayıları.
 //!
 //! `view` her çizimde (her tuş, her fare hareketi) sırayı ve kural önizlemesini yeniden hesaplar;
 //! bu ölçüm o hesabın bir kare bütçesine (~16 ms) sığıp sığmadığını gösterir. Gerçek veri yok.
-//! Çalıştırma: `cargo bench -p cuzdan-gui --bench inbox`. Sonuçlar: docs/kararlar/0023.
+//! Çalıştırma: `cargo bench -p cuzdan-gui --bench inbox`. Sonuçlar: docs/kararlar/0023 ve 0024.
 
 #![allow(clippy::unwrap_used)] // ölçüm kodu: panik = ölçüm başarısız
 
@@ -117,6 +118,15 @@ fn benches(c: &mut Criterion) {
     };
     c.bench_function("kutu_onizleme_100k", |b| {
         b.iter(|| black_box(inbox::preview(&data, &state, &rules, current, &choice)))
+    });
+
+    // Kurallar ekranı: en kötü durum, 100.000 işlemin hepsi gösterilen ayda.
+    c.bench_function("kural_sayilari_100k", |b| {
+        b.iter(|| black_box(rules.win_counts(transactions.iter().map(|t| t.description.as_str()))))
+    });
+    let one_month = &transactions[..4_000];
+    c.bench_function("kural_sayilari_4k", |b| {
+        b.iter(|| black_box(rules.win_counts(one_month.iter().map(|t| t.description.as_str()))))
     });
 }
 

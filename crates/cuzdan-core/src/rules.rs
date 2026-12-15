@@ -914,7 +914,11 @@ iceren = ["taksi"]
         )
         .unwrap();
         let counts = rules.win_counts(["MİGROS", "A101", "MİGROS 2", "KAFE"]);
-        assert_eq!(counts, [3, 0, 0], "Alışveriş hep gölgede, Ulaşım hiç eşleşmedi");
+        assert_eq!(
+            counts,
+            [3, 0, 0],
+            "Alışveriş hep gölgede, Ulaşım hiç eşleşmedi"
+        );
     }
 
     #[test]

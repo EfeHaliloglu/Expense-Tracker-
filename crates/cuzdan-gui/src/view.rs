@@ -9,8 +9,10 @@ use std::sync::LazyLock;
 // [OGREN] `mod inbox;` bir DOSYA modülünün içinde: Rust 2018'den beri `view.rs`'in alt modülleri
 // `view/` klasöründe durabilir (`src/view/inbox.rs`); eski `view/mod.rs` düzenine gerek yok.
 mod inbox;
+mod rules;
 
 pub use inbox::{NEW_CATEGORY_ID, PATTERN_ID};
+pub use rules::PROBE_ID;
 
 use iced::widget::{
     Space, button, canvas, column, container, rich_text, row, scrollable, span, svg, text,
@@ -57,7 +59,7 @@ pub fn view<'a>(
         main = main.push(notice_bar(notice, palette));
     }
     let main = main
-        .push(body(state, caches, palette))
+        .push(body(state, config, caches, palette))
         .width(Length::Fill)
         .height(Length::Fill);
 
@@ -351,7 +353,12 @@ fn month_switcher<'a>(
 
 // --- Gövde --------------------------------------------------------------------------------------
 
-fn body<'a>(state: &'a State, caches: &'a Caches, palette: Palette) -> Element<'a, Message> {
+fn body<'a>(
+    state: &'a State,
+    config: &'a GuiConfig,
+    caches: &'a Caches,
+    palette: Palette,
+) -> Element<'a, Message> {
     // İşlemler ekranı kendi kaydırmasını yönetir (araç satırı ve başlık sabit, yalnızca satırlar
     // kayar); bu yüzden dıştaki `scrollable`'a konmaz.
     // Kategorisiz ekranı da öyle: soldaki sıra ve ortadaki alan ayrı ayrı kayar.
@@ -365,6 +372,17 @@ fn body<'a>(state: &'a State, caches: &'a Caches, palette: Palette) -> Element<'
             &state.rules,
             state.preview.as_ref().map(|cached| &cached.preview),
             state.writing,
+            palette,
+        )),
+        (Data::Ready { snapshot, .. }, Screen::Rules) => Some(rules::screen(
+            &state.rules,
+            state
+                .rule_counts
+                .as_ref()
+                .map(|cached| cached.counts.as_slice()),
+            &state.probe,
+            snapshot.month,
+            &config.rules_path,
             palette,
         )),
         _ => None,

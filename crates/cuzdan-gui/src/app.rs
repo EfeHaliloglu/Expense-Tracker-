@@ -129,6 +129,7 @@ where
                 FocusTarget::Search => view::SEARCH_ID,
                 FocusTarget::NewCategory => view::NEW_CATEGORY_ID,
                 FocusTarget::Pattern => view::PATTERN_ID,
+                FocusTarget::Probe => view::PROBE_ID,
             }),
             Effect::ScrollTableTo(y) => operation::scroll_to(
                 view::TABLE_ID,

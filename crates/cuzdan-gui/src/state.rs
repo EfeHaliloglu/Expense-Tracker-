@@ -80,8 +80,7 @@ impl Screen {
     /// Ekran henüz yapılmadıysa hangi aşamada yapılacağı (yer tutucu ekranda gösterilir).
     pub fn planned_stage(self) -> Option<&'static str> {
         match self {
-            Screen::Summary | Screen::Transactions | Screen::Uncategorized => None,
-            Screen::Rules => Some("M16b"),
+            Screen::Summary | Screen::Transactions | Screen::Uncategorized | Screen::Rules => None,
             Screen::Import => Some("M17"),
             Screen::Budget | Screen::Settings => Some("M18"),
         }
@@ -175,6 +174,8 @@ pub enum FocusTarget {
     NewCategory,
     /// Kategorisiz: kalıp kutusu.
     Pattern,
+    /// Kurallar: "Bir açıklama dene" kutusu.
+    Probe,
 }
 
 /// Uygulamanın verisinin o anki hâli.
@@ -237,7 +238,7 @@ pub enum Message {
     ToggleDetail,
     /// `Esc`: aramayı temizle, arama boşsa paneli kapat.
     Escape,
-    /// `/`: İşlemler ekranına geç ve arama kutusuna odaklan.
+    /// `/`: İşlemler ekranına geç ve arama kutusuna odaklan (Kurallar ekranında: deneme kutusu).
     FocusSearch,
     /// İşlemler tablosu kaydırıldı (görünen alan değişti).
     TableScrolled(Viewport),
@@ -255,6 +256,8 @@ pub enum Message {
     Undone(Result<Reverted, String>),
     /// Bildirimi kapat.
     DismissNotice,
+    /// Kurallar: deneme kutusu değişti.
+    ProbeChanged(String),
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
@@ -344,6 +347,15 @@ impl PreviewInputs {
     }
 }
 
+/// Kurallar ekranındaki "bu ay" sayıları ve hesaplandıkları girdiler (`CachedPreview` ile aynı fikir).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CachedCounts {
+    /// Her kuralın bu ay kaç işlemde kazandığı, `RuleSet::rules` sırasıyla.
+    pub counts: Vec<usize>,
+    snapshot: Arc<Snapshot>,
+    rules: Rules,
+}
+
 /// Uygulamanın bütün durumu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -372,6 +384,10 @@ pub struct State {
     pub notice: Option<Notice>,
     /// Kategorisiz ekranının kural önizlemesi (kural kapalıysa ya da seçim yoksa `None`).
     pub preview: Option<CachedPreview>,
+    /// Kurallar ekranındaki deneme kutusunun metni.
+    pub probe: String,
+    /// Kurallar ekranındaki kural başına sayılar (ekran hiç açılmadıysa `None`).
+    pub rule_counts: Option<CachedCounts>,
 }
 
 impl State {
@@ -389,6 +405,8 @@ impl State {
             undoing: None,
             notice: None,
             preview: None,
+            probe: String::new(),
+            rule_counts: None,
         };
         (state, Effect::Load(None))
     }
@@ -443,6 +461,7 @@ impl State {
         // eskittiğini (kategori seçimi, kalıp, kayıt, geri alma, yeni veri, atlama…) tek tek
         // listelemek unutulmaya açık bir liste olurdu; girdileri karşılaştırmak ise ucuz.
         self.refresh_preview();
+        self.refresh_rule_counts();
         effect
     }
 
@@ -511,9 +530,16 @@ impl State {
             Message::ToggleDetail => self.toggle_detail(),
             Message::Escape => match self.screen {
                 Screen::Uncategorized => self.update_inbox(InboxMessage::Cancel),
+                Screen::Rules => {
+                    self.probe.clear();
+                    Effect::None
+                }
                 _ => self.escape_table(),
             },
             Message::FocusSearch => {
+                if self.screen == Screen::Rules {
+                    return Effect::Focus(FocusTarget::Probe);
+                }
                 self.screen = Screen::Transactions;
                 Effect::Focus(FocusTarget::Search)
             }
@@ -582,6 +608,10 @@ impl State {
             }
             Message::DismissNotice => {
                 self.notice = None;
+                Effect::None
+            }
+            Message::ProbeChanged(text) => {
+                self.probe = text;
                 Effect::None
             }
         }
@@ -715,6 +745,33 @@ impl State {
         }
         let preview = inbox::preview(&snapshot.inbox, &self.inbox, &self.rules, current, choice);
         self.preview = Some(CachedPreview { preview, inputs });
+    }
+
+    /// Kurallar ekranındaysak ve veri ya da kurallar değiştiyse kural başına sayıları yeniden hesaplar.
+    fn refresh_rule_counts(&mut self) {
+        if self.screen != Screen::Rules {
+            return;
+        }
+        let Data::Ready { snapshot, .. } = &self.data else {
+            self.rule_counts = None;
+            return;
+        };
+        if let Some(cached) = &self.rule_counts
+            && Arc::ptr_eq(&cached.snapshot, snapshot)
+            && cached.rules == self.rules
+        {
+            return;
+        }
+        let descriptions = snapshot
+            .table
+            .transactions()
+            .iter()
+            .map(|transaction| transaction.description.as_str());
+        self.rule_counts = Some(CachedCounts {
+            counts: self.rules.win_counts(descriptions),
+            snapshot: Arc::clone(snapshot),
+            rules: self.rules.clone(),
+        });
     }
 
     /// Gösterilen ayı yeniden yükle (yazmadan sonra).
@@ -1374,6 +1431,61 @@ mod tests {
             state.update(saved(classification, Step::default()));
         }
         assert_eq!(state.history.len(), HISTORY_LIMIT);
+    }
+
+    // --- Kurallar ekranı ---
+
+    fn on_rules() -> State {
+        let mut snapshot = snapshot("2026-12", "2026-12", "2026-12");
+        snapshot.table = crate::table::TableData::new(vec![
+            uncategorized(1, "MİGROS"),
+            uncategorized(2, "MİGROS ATAŞEHİR"),
+            uncategorized(3, "KAFE"),
+        ]);
+        let rules = RuleSet::from_toml_str(
+            "[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n\
+             [[kural]]\nkategori = \"Ulaşım\"\niceren = [\"taksi\"]\n",
+        )
+        .unwrap();
+        let (mut state, _) = State::new(today(), Rules::new(rules));
+        state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
+        state.update(Message::Navigate(Screen::Rules));
+        state
+    }
+
+    #[test]
+    fn rule_counts_are_computed_on_the_rules_screen_and_follow_the_rules() {
+        let mut state = on_rules();
+        assert_eq!(state.rule_counts.as_ref().unwrap().counts, [2, 0]);
+
+        // Kurallar değişince (kayıt, geri alma) sayılar yeniden hesaplanır.
+        let more = RuleSet::from_toml_str("[[kural]]\nkategori = \"Kafe\"\niceren = [\"kafe\"]\n")
+            .unwrap();
+        state.rules = Rules::new(more);
+        state.update(Message::DismissNotice);
+        assert_eq!(state.rule_counts.as_ref().unwrap().counts, [1]);
+    }
+
+    #[test]
+    fn rule_counts_are_not_computed_on_other_screens() {
+        let mut state = on_rules();
+        state.rule_counts = None;
+        state.update(Message::Navigate(Screen::Summary));
+        assert!(state.rule_counts.is_none());
+    }
+
+    #[test]
+    fn slash_and_escape_work_on_the_probe_box() {
+        let mut state = on_rules();
+        assert_eq!(
+            state.update(Message::FocusSearch),
+            Effect::Focus(FocusTarget::Probe)
+        );
+        assert_eq!(state.screen, Screen::Rules, "İşlemler'e geçmez");
+        state.update(Message::ProbeChanged("MİGROS".into()));
+        assert_eq!(state.probe, "MİGROS");
+        state.update(Message::Escape);
+        assert!(state.probe.is_empty());
     }
 
     #[test]
