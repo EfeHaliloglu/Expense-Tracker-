@@ -16,7 +16,9 @@ use cuzdan_core::transaction::Transaction;
 
 use crate::data::{Loaded, Snapshot};
 use crate::edit::{Classification, Step};
+use crate::import::{self, ImportMessage, ImportPreview, ImportRequest, ImportState};
 use crate::inbox::{self, Choice, InboxMessage, InboxState, Outcome, RulePreview};
+use crate::rates::{RatesJob, RatesUpdate};
 use crate::table::{self, CategoryFilter, SortColumn, TableQuery, Viewport};
 
 /// Kenar çubuğundaki ekranlar, kısayol sırasıyla (`1`–`7`).
@@ -80,8 +82,11 @@ impl Screen {
     /// Ekran henüz yapılmadıysa hangi aşamada yapılacağı (yer tutucu ekranda gösterilir).
     pub fn planned_stage(self) -> Option<&'static str> {
         match self {
-            Screen::Summary | Screen::Transactions | Screen::Uncategorized | Screen::Rules => None,
-            Screen::Import => Some("M17"),
+            Screen::Summary
+            | Screen::Transactions
+            | Screen::Uncategorized
+            | Screen::Import
+            | Screen::Rules => None,
             Screen::Budget | Screen::Settings => Some("M18"),
         }
     }
@@ -163,6 +168,44 @@ pub struct Notice {
     pub error: bool,
     /// "Geri al" düğmesi gösterilsin mi?
     pub undoable: bool,
+    /// Kaç saniye sonra kendiliğinden kapanacak (`None`: kullanıcı kapatana kadar durur).
+    pub seconds_left: Option<u8>,
+}
+
+impl Notice {
+    /// Bilgi bildirimlerinin ekranda kaldığı süre (EKRANLAR.md, ortak iskelet).
+    pub const SECONDS: u8 = 5;
+
+    // [TASARIM] Hatalar kendiliğinden KAPANMAZ: okunmadan kaybolan bir hata, hiç gösterilmemiş bir
+    // hatadan farksızdır. Bilgi bildirimleri ise 5 sn sonra gider; "Geri al" düğmesi kaybolsa da
+    // `Ctrl+Z` çalışmaya devam eder (geçmiş bildirimde değil `State.history`'de).
+    /// Kendiliğinden kapanan bilgi bildirimi.
+    pub fn info(text: impl Into<String>) -> Notice {
+        Notice {
+            text: text.into(),
+            error: false,
+            undoable: false,
+            seconds_left: Some(Notice::SECONDS),
+        }
+    }
+
+    /// "Geri al" düğmeli bilgi bildirimi.
+    pub fn undoable(text: impl Into<String>) -> Notice {
+        Notice {
+            undoable: true,
+            ..Notice::info(text)
+        }
+    }
+
+    /// Kullanıcı kapatana kadar duran hata bildirimi.
+    pub fn error(text: impl Into<String>) -> Notice {
+        Notice {
+            text: text.into(),
+            error: true,
+            undoable: false,
+            seconds_left: None,
+        }
+    }
 }
 
 /// Odaklanılabilen giriş kutuları (`Effect::Focus`).
@@ -258,6 +301,16 @@ pub enum Message {
     DismissNotice,
     /// Kurallar: deneme kutusu değişti.
     ProbeChanged(String),
+    /// İçe aktar ekranının mesajları (dosya bırakma ve `Ctrl+O` her ekrandan gelir).
+    Import(ImportMessage),
+    /// "Kurları güncelle".
+    UpdateRates,
+    /// Süren kur güncellemesini iptal et.
+    CancelRates,
+    /// Arka plandaki kur güncellemesi bitti.
+    RatesUpdated(Result<RatesUpdate, String>),
+    /// Saat: saniyede bir (yalnızca bir şey zamana bağlıyken, bkz. `State::needs_clock`).
+    Tick,
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
@@ -280,6 +333,21 @@ pub enum Effect {
     Classify(Classification),
     /// Adımı geri al.
     Undo(Step),
+    /// İşletim sisteminin dosya seçicisini aç.
+    PickFile,
+    /// Dosyayı arka planda oku ve önizle (depoya yazmaz).
+    PrepareImport {
+        /// Hangi dosya, hangi biçimle.
+        request: ImportRequest,
+        /// Önizlemede uygulanacak kurallar (o anki küme).
+        rules: Rules,
+    },
+    /// Önizlenen ekstreyi kaydet.
+    SaveImport(Arc<ImportPreview>),
+    /// Kurları arka planda güncelle (iptal edilebilir görev).
+    UpdateRates,
+    /// Süren kur güncellemesini durdur.
+    CancelRates,
 }
 
 /// İşlemler ekranının durumu: kullanıcının SEÇTİKLERİ. Süzülmüş liste burada değil, her seferinde
@@ -388,6 +456,12 @@ pub struct State {
     pub probe: String,
     /// Kurallar ekranındaki kural başına sayılar (ekran hiç açılmadıysa `None`).
     pub rule_counts: Option<CachedCounts>,
+    /// İçe aktar ekranının durumu.
+    pub import: ImportState,
+    /// Kur güncellemesinin hâli.
+    pub rates: RatesJob,
+    /// Depodaki en yeni kurun tarihi (yüklemeden ya da güncellemeden öğrenilir).
+    pub rates_date: Option<NaiveDate>,
 }
 
 impl State {
@@ -407,6 +481,9 @@ impl State {
             preview: None,
             probe: String::new(),
             rule_counts: None,
+            import: ImportState::default(),
+            rates: RatesJob::Idle,
+            rates_date: None,
         };
         (state, Effect::Load(None))
     }
@@ -437,6 +514,21 @@ impl State {
     /// İşlemler tablosunda görünen satırlar (süzülmüş ve sıralanmış).
     pub fn visible_rows(&self) -> Vec<&Transaction> {
         rows_of(&self.data, &self.table.query)
+    }
+
+    // [OGREN] ABONELİĞİ DURUMDAN TÜRETMEK. iced `subscription(&state)`'i her `update`'ten sonra
+    // çağırır ve dönen aboneliklerin listesini bir öncekiyle karşılaştırır: yeni gelen başlatılır,
+    // listeden çıkan DURDURULUR. Saati yalnızca gerektiğinde istemek, boşta duran uygulamanın
+    // saniyede bir uyanıp hiçbir şey yapmamasını engeller (pil, işlemci).
+    // [KIYAS] JS'te `setInterval`'ı elle başlatıp `clearInterval` ile durdurmayı unutmamak gerekir;
+    // burada "şu an saat gerekli mi?" sorusunun cevabı yeterli, başlatıp durdurmak çerçevenin işi.
+    /// Saniyede bir `Tick` gerekiyor mu? (Kur güncellemesi sürüyor ya da süreli bir bildirim var.)
+    pub fn needs_clock(&self) -> bool {
+        matches!(self.rates, RatesJob::Running { .. })
+            || self
+                .notice
+                .as_ref()
+                .is_some_and(|notice| notice.seconds_left.is_some())
     }
 
     fn is_reloading(&self) -> bool {
@@ -493,6 +585,7 @@ impl State {
                 self.refresh_selection();
                 if let Some(snapshot) = snapshot_of(&self.data) {
                     inbox::pin_options(&mut self.inbox, &snapshot.inbox, &self.rules);
+                    self.rates_date = self.rates_date.max(snapshot.latest_rate);
                 }
                 Effect::None
             }
@@ -530,6 +623,7 @@ impl State {
             Message::ToggleDetail => self.toggle_detail(),
             Message::Escape => match self.screen {
                 Screen::Uncategorized => self.update_inbox(InboxMessage::Cancel),
+                Screen::Import => self.update_import(ImportMessage::Cancel),
                 Screen::Rules => {
                     self.probe.clear();
                     Effect::None
@@ -565,17 +659,14 @@ impl State {
             }
             Message::Enter => match self.screen {
                 Screen::Uncategorized => self.update_inbox(InboxMessage::Save),
+                Screen::Import => self.update_import(ImportMessage::Confirm),
                 _ => self.toggle_detail(),
             },
             Message::Inbox(message) => self.update_inbox(message),
             Message::Saved(Ok(saved)) => self.saved(saved),
             Message::Saved(Err(error)) => {
                 self.writing = false;
-                self.notice = Some(Notice {
-                    text: format!("Kaydedilemedi: {error}"),
-                    error: true,
-                    undoable: false,
-                });
+                self.notice = Some(Notice::error(format!("Kaydedilemedi: {error}")));
                 Effect::None
             }
             Message::Undo => self.undo(),
@@ -587,10 +678,11 @@ impl State {
                 let ids: Vec<u32> = reverted.step.assigned_ids().collect();
                 inbox::record_undone(&mut self.inbox, &ids);
                 let label = self.undoing.take().unwrap_or_default();
-                self.notice = Some(Notice {
-                    text: format!("Geri alındı: {label}"),
-                    error: false,
-                    undoable: !self.history.is_empty(),
+                let text = format!("Geri alındı: {label}");
+                self.notice = Some(if self.history.is_empty() {
+                    Notice::info(text)
+                } else {
+                    Notice::undoable(text)
                 });
                 self.reload()
             }
@@ -599,11 +691,7 @@ impl State {
                 self.undoing = None;
                 // [TASARIM] Başarısız geri almanın adımı geçmişe DÖNMEZ: hata çoğunlukla kalıcıdır
                 // (kural dosyası elle değiştirilmiş) ve tekrar denemek aynı hatayı verir. ADR 0023.
-                self.notice = Some(Notice {
-                    text: format!("Geri alınamadı: {error}"),
-                    error: true,
-                    undoable: false,
-                });
+                self.notice = Some(Notice::error(format!("Geri alınamadı: {error}")));
                 Effect::None
             }
             Message::DismissNotice => {
@@ -613,6 +701,113 @@ impl State {
             Message::ProbeChanged(text) => {
                 self.probe = text;
                 Effect::None
+            }
+            Message::Import(message) => self.update_import(message),
+            Message::UpdateRates => {
+                if self.rates != RatesJob::Idle {
+                    return Effect::None;
+                }
+                self.rates = RatesJob::Running { seconds: 0 };
+                Effect::UpdateRates
+            }
+            Message::CancelRates => {
+                if self.rates == RatesJob::Idle {
+                    return Effect::None;
+                }
+                self.rates = RatesJob::Idle;
+                self.notice = Some(Notice::info("Kur güncellemesi iptal edildi."));
+                Effect::CancelRates
+            }
+            Message::RatesUpdated(result) => self.rates_updated(result),
+            Message::Tick => {
+                self.tick();
+                Effect::None
+            }
+        }
+    }
+
+    /// İçe aktar ekranının mesajı. Dosya seçmek ve bırakmak her ekrandan çalışır ve ekranı açar.
+    fn update_import(&mut self, message: ImportMessage) -> Effect {
+        if matches!(
+            message,
+            ImportMessage::PickFile | ImportMessage::Dropped(_) | ImportMessage::Picked(Some(_))
+        ) {
+            self.screen = Screen::Import;
+        }
+        // Kategorisiz kutusunun kaydı ya da bir geri alma sürerken ikinci bir yazma başlamaz.
+        if matches!(message, ImportMessage::Confirm) && self.writing {
+            return Effect::None;
+        }
+        match import::update(&mut self.import, message) {
+            import::Outcome::Nothing => Effect::None,
+            import::Outcome::PickFile => Effect::PickFile,
+            import::Outcome::Prepare(request) => self.prepare_import(request),
+            import::Outcome::Save(preview) => {
+                self.writing = true;
+                self.notice = None;
+                Effect::SaveImport(preview)
+            }
+            import::Outcome::Finished => {
+                self.writing = false;
+                // Yeni ekstre büyük olasılıkla en yeni ayı getirdi: en yeni ay yüklenir.
+                if let Data::Ready { reloading, .. } = &mut self.data {
+                    *reloading = true;
+                }
+                Effect::Load(None)
+            }
+            import::Outcome::SaveFailed(error) => {
+                self.writing = false;
+                self.notice = Some(Notice::error(format!("Kaydedilemedi: {error}")));
+                Effect::None
+            }
+        }
+    }
+
+    fn prepare_import(&self, request: ImportRequest) -> Effect {
+        // [OGREN] `self.rules.clone()` ucuz: `Rules` bir `Arc` sarmalayıcısı, kopyalanan yalnızca
+        // sayaç. Etki, işin hangi kural kümesiyle yapılacağını DEĞER olarak taşır; okuma sürerken
+        // kurallar değişse bile önizleme tutarlı tek bir kümeyle hesaplanır.
+        Effect::PrepareImport {
+            request,
+            rules: self.rules.clone(),
+        }
+    }
+
+    fn rates_updated(&mut self, result: Result<RatesUpdate, String>) -> Effect {
+        // [DIKKAT] İptal edilen işin sonucu yine de gelebilir: iptal ile sonuç mesajı aynı anda
+        // yola çıkmışsa. Kimse beklemiyorsa sonuç atılır (kaydedilmiş kurlar yine de depodadır ve
+        // sonraki yüklemede görünür).
+        if self.rates == RatesJob::Idle {
+            return Effect::None;
+        }
+        self.rates = RatesJob::Idle;
+        match result {
+            Ok(update) => {
+                self.rates_date = self.rates_date.max(Some(update.date));
+                self.notice = Some(Notice::info(update.summary()));
+                match import::retry_after_rates(&mut self.import) {
+                    import::Outcome::Prepare(request) => self.prepare_import(request),
+                    _ => Effect::None,
+                }
+            }
+            Err(error) => {
+                self.notice = Some(Notice::error(error));
+                Effect::None
+            }
+        }
+    }
+
+    /// Saniyede bir: kur güncellemesinin süresi ilerler, süreli bildirim geri sayar.
+    fn tick(&mut self) {
+        if let RatesJob::Running { seconds } = &mut self.rates {
+            *seconds = seconds.saturating_add(1);
+        }
+        if let Some(notice) = &mut self.notice
+            && let Some(left) = &mut notice.seconds_left
+        {
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.notice = None;
             }
         }
     }
@@ -677,11 +872,7 @@ impl State {
             );
         }
 
-        self.notice = Some(Notice {
-            text: label.clone(),
-            error: false,
-            undoable: true,
-        });
+        self.notice = Some(Notice::undoable(label.clone()));
         self.history.push_back(HistoryEntry {
             step: saved.step,
             label,
@@ -704,11 +895,7 @@ impl State {
                 Effect::Undo(entry.step)
             }
             None => {
-                self.notice = Some(Notice {
-                    text: "Geri alınacak bir adım yok.".to_string(),
-                    error: false,
-                    undoable: false,
-                });
+                self.notice = Some(Notice::info("Geri alınacak bir adım yok."));
                 Effect::None
             }
         }
@@ -952,6 +1139,7 @@ mod tests {
             month_uncategorized: Uncategorized::default(),
             all_uncategorized: 0,
             transaction_count: 1,
+            latest_rate: None,
         }
     }
 
@@ -1495,5 +1683,210 @@ mod tests {
         }
         assert_eq!(Screen::from_number(0), None);
         assert_eq!(Screen::from_number(8), None);
+    }
+
+    // --- İçe aktarma ve kurlar (M17) ---------------------------------------------------------
+
+    fn import(message: ImportMessage) -> Message {
+        Message::Import(message)
+    }
+
+    fn dropped(state: &mut State, name: &str) -> ImportRequest {
+        let request = ImportRequest::detect(std::path::PathBuf::from(name));
+        let effect = state.update(import(ImportMessage::Dropped(request.path.clone())));
+        assert_eq!(
+            effect,
+            Effect::PrepareImport {
+                request: request.clone(),
+                rules: state.rules.clone(),
+            }
+        );
+        request
+    }
+
+    fn preview_for(request: &ImportRequest) -> Arc<ImportPreview> {
+        let transactions = vec![tx(1, 3, "MİGROS", -100), tx(2, 4, "TAKSİ", -50)];
+        Arc::new(ImportPreview {
+            request: request.clone(),
+            size: 100,
+            format: "ornek".into(),
+            format_detail: String::new(),
+            detected: true,
+            currency: cuzdan_core::currency::Currency::Try,
+            already_saved: vec![false; transactions.len()],
+            transactions,
+            errors: Vec::new(),
+        })
+    }
+
+    fn previewing(state: &mut State) -> Arc<ImportPreview> {
+        let request = dropped(state, "ekstre.csv");
+        let preview = preview_for(&request);
+        state.update(import(ImportMessage::Prepared(
+            request,
+            Ok(Arc::clone(&preview)),
+        )));
+        preview
+    }
+
+    #[test]
+    fn dropping_a_file_on_any_screen_opens_import_and_reads_it() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        assert_eq!(state.screen, Screen::Summary);
+        dropped(&mut state, "ekstre.csv");
+        assert_eq!(state.screen, Screen::Import);
+        assert!(matches!(state.import.stage, import::Stage::Reading(_)));
+    }
+
+    #[test]
+    fn the_import_screen_works_on_an_empty_database() {
+        let (mut state, _) = State::new(today(), Rules::default());
+        state.update(Message::Loaded(Ok(Loaded::Empty)));
+        let effect = state.update(import(ImportMessage::PickFile));
+        assert_eq!(effect, Effect::PickFile);
+        assert_eq!(state.screen, Screen::Import);
+    }
+
+    #[test]
+    fn enter_saves_the_shown_preview_and_escape_cancels_without_writing() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        let preview = previewing(&mut state);
+
+        // Esc: önizleme atılır, hiçbir yazma etkisi yok.
+        assert_eq!(state.update(Message::Escape), Effect::None);
+        assert_eq!(state.import.stage, import::Stage::Choose);
+
+        let preview_again = previewing(&mut state);
+        assert_eq!(preview, preview_again);
+        assert_eq!(
+            state.update(Message::Enter),
+            Effect::SaveImport(Arc::clone(&preview_again))
+        );
+        assert!(state.writing);
+    }
+
+    #[test]
+    fn an_import_cannot_be_saved_while_another_write_runs() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        previewing(&mut state);
+        state.writing = true;
+        assert_eq!(state.update(Message::Enter), Effect::None);
+        assert!(matches!(state.import.stage, import::Stage::Preview(_)));
+    }
+
+    #[test]
+    fn a_finished_import_unlocks_and_loads_the_latest_month() {
+        let mut state = ready("2026-05", "2026-01", "2026-11");
+        previewing(&mut state);
+        state.update(Message::Enter);
+        let saved = cuzdan_core::repository::SaveSummary {
+            inserted: 2,
+            skipped: 0,
+        };
+
+        let effect = state.update(import(ImportMessage::Saved(Ok(saved))));
+        assert_eq!(effect, Effect::Load(None));
+        assert!(!state.writing);
+        assert!(matches!(state.import.stage, import::Stage::Done(_)));
+    }
+
+    #[test]
+    fn a_rate_update_runs_once_ticks_and_reports_a_clear_error() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        assert!(!state.needs_clock());
+        assert_eq!(state.update(Message::UpdateRates), Effect::UpdateRates);
+        assert_eq!(state.update(Message::UpdateRates), Effect::None);
+        assert!(state.needs_clock());
+
+        state.update(Message::Tick);
+        state.update(Message::Tick);
+        assert_eq!(state.rates, RatesJob::Running { seconds: 2 });
+
+        state.update(Message::RatesUpdated(Err("TCMB'ye ulaşılamadı".into())));
+        assert_eq!(state.rates, RatesJob::Idle);
+        let notice = state.notice.as_ref().unwrap();
+        assert!(notice.error && notice.seconds_left.is_none());
+    }
+
+    #[test]
+    fn a_cancelled_rate_update_ignores_its_late_result() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        state.update(Message::UpdateRates);
+        assert_eq!(state.update(Message::CancelRates), Effect::CancelRates);
+        assert_eq!(state.update(Message::CancelRates), Effect::None);
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let rate = cuzdan_core::currency::DailyRate::new(
+            date,
+            cuzdan_core::currency::Currency::Usd,
+            "34".parse().unwrap(),
+        )
+        .unwrap();
+        let update = RatesUpdate::new(vec![rate]).unwrap();
+        state.update(Message::RatesUpdated(Ok(update)));
+        assert_eq!(state.rates_date, None, "iptal edilen işin sonucu atıldı");
+    }
+
+    #[test]
+    fn new_rates_retry_an_import_that_waited_for_them() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        let request = dropped(&mut state, "usd.csv");
+        let failure = import::Failure {
+            message: "kur yok".into(),
+            remedy: import::Remedy::UpdateRates,
+        };
+        state.update(import(ImportMessage::Prepared(
+            request.clone(),
+            Err(failure),
+        )));
+
+        state.update(Message::UpdateRates);
+        let date = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let rate = cuzdan_core::currency::DailyRate::new(
+            date,
+            cuzdan_core::currency::Currency::Usd,
+            "34".parse().unwrap(),
+        )
+        .unwrap();
+        let effect = state.update(Message::RatesUpdated(Ok(
+            RatesUpdate::new(vec![rate]).unwrap()
+        )));
+
+        assert_eq!(
+            effect,
+            Effect::PrepareImport {
+                request,
+                rules: state.rules.clone(),
+            }
+        );
+        assert_eq!(state.rates_date, Some(date));
+        assert!(
+            state
+                .notice
+                .as_ref()
+                .unwrap()
+                .text
+                .starts_with("Kurlar güncellendi")
+        );
+    }
+
+    #[test]
+    fn info_notices_close_after_five_ticks_and_errors_stay() {
+        let mut state = ready("2026-11", "2026-01", "2026-11");
+        state.notice = Some(Notice::info("bilgi"));
+        assert!(state.needs_clock());
+        for _ in 0..Notice::SECONDS - 1 {
+            state.update(Message::Tick);
+        }
+        assert!(state.notice.is_some());
+        state.update(Message::Tick);
+        assert!(state.notice.is_none());
+        assert!(!state.needs_clock(), "saat artık gerekmiyor");
+
+        state.notice = Some(Notice::error("hata"));
+        for _ in 0..10 {
+            state.update(Message::Tick);
+        }
+        assert!(state.notice.is_some());
     }
 }

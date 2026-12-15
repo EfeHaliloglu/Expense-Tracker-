@@ -25,9 +25,7 @@ use cuzdan_core::currency::{Currency, convert_statement};
 use cuzdan_core::demo::sample_transactions;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::{build_report, latest_month, with_category};
-use cuzdan_core::repository::{
-    InMemoryRepository, RateStore, SaveSummary, TransactionRepository, import_transactions,
-};
+use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository, import_transactions};
 use cuzdan_core::rules::RuleSet;
 use cuzdan_core::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan_core::transaction::Transaction;
@@ -99,7 +97,7 @@ enum Command {
         #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
     },
-    /// Masaüstü arayüzünü açar. Veritabanı yoksa ilk açılış ekranı gösterilir.
+    /// Masaüstü arayüzünü açar. Veritabanı yoksa oluşturulur ve ilk açılış ekranı gösterilir.
     Gui {
         /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
         #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
@@ -107,6 +105,12 @@ enum Command {
         /// İşlemler ekranında "kategorinin nedeni" için kural dosyası (yoksa neden gösterilmez).
         #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
         rules: PathBuf,
+        /// İçe aktar ekranının biçim tanımları (dosya yoksa hiçbir biçim tanınmaz).
+        #[arg(long = "ayarlar", default_value_os_t = paths::config_file("bicimler.toml"))]
+        config: PathBuf,
+        /// Kurların indirileceği adres (varsayılan: TCMB today.xml).
+        #[arg(long = "kur-adresi", default_value = TCMB_TODAY_URL)]
+        rates_url: String,
     },
     /// HTTP API sunucusunu başlatır (JSON). Anahtar `CUZDAN_API_KEY` ortam değişkeninden okunur.
     Api {
@@ -211,7 +215,12 @@ fn main() -> Result<()> {
         } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
         Command::Bicimler { config } => run_formats(&config)?,
         Command::Tui { rules, budget } => run_tui(&cli.db, &rules, &budget)?,
-        Command::Gui { budget, rules } => run_gui(&cli.db, &budget, &rules)?,
+        Command::Gui {
+            budget,
+            rules,
+            config,
+            rates_url,
+        } => run_gui(&cli.db, &budget, &rules, &config, rates_url)?,
         Command::Api {
             address,
             config,
@@ -465,33 +474,45 @@ fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> 
     Ok(())
 }
 
-// [OGREN] Aynı generic fonksiyon (`cuzdan_gui::run<R>`) iki farklı tiple çağrılıyor. Derleyici
-// her biri için ayrı bir kopya üretir (monomorphization, statik dağıtım; bkz. docs/ogrenme/M04): biri
-// `SqliteRepository`, biri `InMemoryRepository` için. Çalışma zamanında "hangi depo?" kontrolü
-// yoktur; seçim burada, `if` dalında bir kez yapılır.
-// [TASARIM] Okuma komutları veritabanı dosyasını OLUŞTURMAZ (M05 kuralı): `rapor` gibi
-// komutlar dosya yoksa hata verir. Arayüzde hata yerine boş bir bellek deposu açıyoruz ki
-// kullanıcı "Defter boş" ilk açılış ekranını görsün. Dosya ilk `ice-aktar` ile oluşur.
-fn run_gui(db_path: &Path, budget_path: &Path, rules_path: &Path) -> Result<()> {
+// [TASARIM] Okuma komutları (`rapor`, `tui`) veritabanı dosyasını OLUŞTURMAZ (M05 kuralı): yanlış
+// `--db` yolu sessizce boş bir veritabanı yaratmasın. Arayüz ise M17'den beri YAZAN bir uygulama:
+// ekstreyi kendisi içe aktarır. `ice-aktar` gibi o da dosyayı ilk açılışta oluşturur; boş
+// veritabanında "Defter boş" ekranı görünür. M13–M16'da dosya yoksa bellekte boş bir depo
+// açılıyordu; içe aktarılan işlemler pencere kapanınca kaybolurdu. ADR 0025.
+fn run_gui(
+    db_path: &Path,
+    budget_path: &Path,
+    rules_path: &Path,
+    formats_path: &Path,
+    rates_url: String,
+) -> Result<()> {
     let config = cuzdan_gui::GuiConfig {
         budget: load_budget_or_default(budget_path)?,
         rules: load_rules_or_default(rules_path)?,
         rules_path: rules_path.to_path_buf(),
+        formats: load_registry_or_empty(formats_path)?,
+        rates_url,
         // Yalnızca dosya adı (`cuzdan.db`); yolun dosya adı yoksa (ör. `..`) tam yol.
         database_label: db_path.file_name().map_or_else(
             || db_path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         ),
     };
-    if db_path.exists() {
-        let repo = SqliteRepository::open(db_path)
-            .with_context(|| format!("veritabanı açılamadı: {}", db_path.display()))?;
-        cuzdan_gui::run(repo, config)?;
-    } else {
-        tracing::info!(path = %db_path.display(), "veritabanı yok, boş depoyla açılıyor");
-        cuzdan_gui::run(InMemoryRepository::new(), config)?;
-    }
+    cuzdan_gui::run(open_repository(db_path)?, config)?;
     Ok(())
+}
+
+/// Arayüz için biçim dosyası isteğe bağlıdır: yoksa boş kayıt defteri (İçe aktar ekranı "biçim
+/// tanınamadı" der). Dosya VARSA ama hatalıysa hata verilir (kurallardaki gerekçeyle aynı).
+fn load_registry_or_empty(formats_path: &Path) -> Result<FormatRegistry> {
+    if !formats_path.exists() {
+        tracing::info!(path = %formats_path.display(), "biçim dosyası yok, biçimsiz açılıyor");
+        return Ok(FormatRegistry::from_format_file(FormatFile {
+            formats: Vec::new(),
+            excel_formats: Vec::new(),
+        })?);
+    }
+    load_registry(formats_path)
 }
 
 /// Arayüz için kural dosyası isteğe bağlıdır: yoksa boş küme (neden "hiçbir kural eşleşmedi" olur).
@@ -791,9 +812,16 @@ mod tests {
     fn gui_subcommand_has_budget_default() {
         let cli = Cli::try_parse_from(["cuzdan", "gui"]).unwrap();
         match cli.command {
-            Command::Gui { budget, rules } => {
+            Command::Gui {
+                budget,
+                rules,
+                config,
+                rates_url,
+            } => {
                 assert_eq!(budget, paths::config_file("butce.toml"));
                 assert_eq!(rules, paths::config_file("kurallar.toml"));
+                assert_eq!(config, paths::config_file("bicimler.toml"));
+                assert_eq!(rates_url, TCMB_TODAY_URL);
             }
             _ => panic!("gui ayrıştırılamadı"),
         }

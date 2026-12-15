@@ -6,21 +6,30 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::{Local, NaiveDate};
 use cuzdan_core::budget::Budget;
+use cuzdan_core::error::RepositoryError;
 use cuzdan_core::month::YearMonth;
-use cuzdan_core::repository::TransactionRepository;
+use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository};
 use cuzdan_core::rules::RuleSet;
+use cuzdan_import::registry::FormatRegistry;
+use cuzdan_worker::retry::RetryPolicy;
+use cuzdan_worker::tcmb::{RateProvider, TcmbClient};
 use iced::keyboard::{self, Key, key::Named};
+use iced::task;
 use iced::widget::operation::{self, AbsoluteOffset};
 use iced::{Size, Subscription, Task, Theme, window};
 use thiserror::Error;
+use tokio_util::sync::CancellationToken;
 
 use crate::data::{self, Loaded};
 use crate::edit::{self, Classification, EditError, Step};
+use crate::import::{self, Failure, ImportMessage, ImportPreview, ImportRequest};
 use crate::inbox::InboxMessage;
 use crate::plot::Caches;
+use crate::rates::{self, RatesUpdate};
 use crate::state::{Effect, FocusTarget, Message, Reverted, Rules, Saved, Screen, State};
 use crate::{icon, theme, view};
 
@@ -31,8 +40,29 @@ use crate::{icon, theme, view};
 /// Gerekçe: ADR 0021.
 pub const APP_NAME: &str = "Walleteria";
 
+// [OGREN] TRAIT TAKMA ADI YERİNE ÜST TRAIT + KAPSAYICI İMPLEMENTASYON. Arayüz deposundan hem
+// işlemleri hem kurları ister ve onu iş parçacıkları arasında taşır; aynı dört sınırı
+// (`TransactionRepository + RateStore + Send + 'static`) her fonksiyona yazmak yerine onları tek
+// bir adda topluyoruz. Kararlı Rust'ta `trait Store = A + B;` (trait alias) YOK. Onun yerine:
+//  1. `Store` bu trait'leri ÜST TRAIT (supertrait) olarak isteyen boş bir trait;
+//  2. `impl<T: ...> Store for T {}` sınırları sağlayan HER tipe `Store`'u kendiliğinden verir
+//     (kapsayıcı implementasyon, blanket impl).
+// Böylece `R: Store` yazmak dört sınırı yazmakla aynı anlama gelir; kimse `Store`'u elle uygulamaz.
+// [KIYAS] C#'ta `interface IStore : ITransactionRepository, IRateStore {}` yazılır ama sınıfın
+// onu AÇIKÇA uygulaması gerekir. Rust'ta kapsayıcı implementasyon bunu kendiliğinden yapar.
+/// Masaüstü arayüzünün depodan beklediği her şey: işlemler, kurlar ve iş parçacığına taşınabilmek.
+pub trait Store: TransactionRepository + RateStore + Send + 'static {}
+
+impl<T: TransactionRepository + RateStore + Send + 'static> Store for T {}
+
+/// Kur isteğinin zaman aşımı. Ağ yokken arayüz donmaz (iş arka planda) ama kullanıcı da sonsuza
+/// kadar beklemez.
+const RATES_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Masaüstü uygulamasının yapılandırması (`cuzdan-cli` doldurur).
-#[derive(Debug, Clone)]
+// [OGREN] `Clone` artık türetilmiyor: `FormatRegistry` parser'ları `Box<dyn ..>` olarak tutar ve
+// kopyalanamaz. Yapılandırma zaten bir `Arc` içinde PAYLAŞILIYOR (`run`), kopyasına ihtiyaç yok.
+#[derive(Debug)]
 pub struct GuiConfig {
     /// Özet ekranında değerlendirilecek bütçe (boş olabilir).
     pub budget: Budget,
@@ -44,6 +74,10 @@ pub struct GuiConfig {
     pub rules: RuleSet,
     /// Kural dosyasının yolu: kategorisiz kutusu yeni kuralları buraya ekler.
     pub rules_path: PathBuf,
+    /// Tanımlı ekstre biçimleri (`bicimler.toml`; dosya yoksa boş).
+    pub formats: FormatRegistry,
+    /// Kurların indirileceği adres (`cuzdan_worker::tcmb::TCMB_TODAY_URL`).
+    pub rates_url: String,
 }
 
 /// Masaüstü uygulaması çalışırken oluşabilecek hatalar.
@@ -69,12 +103,13 @@ struct App<R> {
     config: Arc<GuiConfig>,
     /// Grafik önbellekleri: saf durumun parçası değil, çizim ayrıntısı (bkz. `plot::Caches`).
     caches: Caches,
+    /// Süren kur güncellemesini durdurmak için tutamaç (çalışan iş yoksa `None`).
+    // [TASARIM] Tutamaç `State`'te değil burada: bir çalışma zamanı nesnesidir, karşılaştırılamaz
+    // ve test edilecek bir mantık taşımaz. `State` yalnızca "sürüyor mu?" bilgisini tutar.
+    rates_task: Option<task::Handle>,
 }
 
-impl<R> App<R>
-where
-    R: TransactionRepository + Send + 'static,
-{
+impl<R: Store> App<R> {
     fn boot(repo: Arc<Mutex<R>>, config: Arc<GuiConfig>) -> (App<R>, Task<Message>) {
         // [OGREN] `config.rules.clone()`: `boot` birden çok kez çağrılabilen bir `Fn` (aşağıda
         // `run`) ve `config` paylaşılan bir `Arc`; kuralları oradan TAŞIYAMAYIZ (move), çünkü
@@ -82,11 +117,12 @@ where
         // açılışta bir kez (derlenmiş `Regex`'ler `Arc` içinde paylaşılır, yeniden derlenmez).
         let rules = Rules::new(config.rules.clone());
         let (state, effect) = State::new(Local::now().date_naive(), rules);
-        let app = App {
+        let mut app = App {
             state,
             repo,
             config,
             caches: Caches::default(),
+            rates_task: None,
         };
         let task = app.perform(effect);
         (app, task)
@@ -109,7 +145,7 @@ where
     // [OGREN] `Effect` → `Task`: `update` yalnızca NE yapılacağını söyler (`Effect::Load(ay)`),
     // NASIL yapılacağı burada. `Task::perform(future, f)` gelecekteki (future) bir değeri bekler,
     // bitince `f` ile bir mesaja çevirip `update`'e geri verir: tek yönlü veri akışı.
-    fn perform(&self, effect: Effect) -> Task<Message> {
+    fn perform(&mut self, effect: Effect) -> Task<Message> {
         match effect {
             Effect::None => Task::none(),
             Effect::Load(month) => Task::perform(
@@ -151,19 +187,147 @@ where
                 undo_in_background(Arc::clone(&self.repo), self.config.rules_path.clone(), step),
                 Message::Undone,
             ),
+            Effect::PickFile => Task::perform(pick_file(), |path| {
+                Message::Import(ImportMessage::Picked(path))
+            }),
+            Effect::PrepareImport { request, rules } => Task::perform(
+                prepare_in_background(
+                    Arc::clone(&self.repo),
+                    Arc::clone(&self.config),
+                    request,
+                    rules,
+                ),
+                |(request, result)| Message::Import(ImportMessage::Prepared(request, result)),
+            ),
+            Effect::SaveImport(preview) => Task::perform(
+                save_import_in_background(Arc::clone(&self.repo), preview),
+                |result| Message::Import(ImportMessage::Saved(result)),
+            ),
+            Effect::UpdateRates => {
+                let policy = RetryPolicy {
+                    max_attempts: 3,
+                    ..RetryPolicy::default()
+                };
+                // [OGREN] İPTAL EDİLEBİLİR GÖREV. `abortable` görevi sarar ve bir tutamaç
+                // (`Handle`) verir; `handle.abort()` görevin future'ını BIRAKIR (drop). Rust'ta
+                // future'lar tembeldir ve yalnızca yoklandıkça (poll) ilerler: bırakılan future bir
+                // daha yoklanmaz, içindeki HTTP isteği de kendi `Drop`'uyla bağlantıyı kapatır.
+                // İptal için ayrı bir bayrağı kontrol etmeye gerek yoktur.
+                // [TASARIM] Worker'daki `CancellationToken` (M10) da bir seçenekti, ama o yalnızca
+                // denemeler ARASINDA bakılıyor: süren bir isteği 10 sn'lik zaman aşımına kadar
+                // bekletirdi. Bırakmak hemen keser. Bedeli: iptal, kayıt adımının ortasına denk
+                // gelirse kayıt yine de biter (`spawn_blocking` işi bırakılamaz); bu zararsız,
+                // kurlar depoda kalır. ADR 0025.
+                // [KIYAS] C#'ta `CancellationTokenSource.Cancel()` iş birliği ister: kod tokeni
+                // kontrol etmezse iptal olmaz. Rust'ta her `.await` noktası kendiliğinden bir iptal
+                // noktasıdır.
+                let (task, handle) = Task::perform(
+                    update_rates_in_background(
+                        Arc::clone(&self.repo),
+                        self.config.rates_url.clone(),
+                        policy,
+                    ),
+                    Message::RatesUpdated,
+                )
+                .abortable();
+                self.rates_task = Some(handle);
+                task
+            }
+            Effect::CancelRates => {
+                if let Some(handle) = self.rates_task.take() {
+                    handle.abort();
+                }
+                Task::none()
+            }
         }
     }
 }
 
+/// İşletim sisteminin "Aç" penceresi. Vazgeçilirse `None`.
+async fn pick_file() -> Option<PathBuf> {
+    // [OGREN] `rfd::AsyncFileDialog`: pencere bitene kadar arayüz iş parçacığını BEKLETMEZ; seçim
+    // bir future olarak gelir ve `Task::perform` onu mesaja çevirir. Engelleyen `FileDialog`
+    // (rfd'nin eşzamanlı sürümü) `update` içinde çağrılsaydı pencere seçici açıkken donardı.
+    rfd::AsyncFileDialog::new()
+        .set_title("Ekstre seç")
+        .add_filter("Ekstre (CSV, Excel)", &["csv", "txt", "xlsx", "xls"])
+        .add_filter("Bütün dosyalar", &["*"])
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+}
+
+/// Dosyayı arka planda okuyup önizler (`import::prepare`). İsteği sonuçla birlikte geri verir ki
+/// durum, sonucun HANGİ okumaya ait olduğunu bilsin.
+async fn prepare_in_background<R: Store>(
+    repo: Arc<Mutex<R>>,
+    config: Arc<GuiConfig>,
+    request: ImportRequest,
+    rules: Rules,
+) -> (ImportRequest, Result<Arc<ImportPreview>, Failure>) {
+    let job = request.clone();
+    let joined = tokio::task::spawn_blocking(move || {
+        // Dosya kilit ALINMADAN okunur: diskten okumak depoyu ilgilendirmez, kilidi gereksiz yere
+        // uzun tutmak başka işleri (kayıt, yükleme) bekletirdi.
+        let bytes = import::read_statement(&job.path)?;
+        let repo = repo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        import::prepare(&*repo, &config.formats, &rules, &job, &bytes).map(Arc::new)
+    })
+    .await;
+
+    let result = joined.unwrap_or_else(|join_error| {
+        tracing::error!(%join_error, "okuma görevi çöktü");
+        Err(Failure {
+            message: format!("Okuma görevi çöktü: {join_error}"),
+            remedy: import::Remedy::None,
+        })
+    });
+    (request, result)
+}
+
+/// Önizlenen ekstreyi arka planda kaydeder (`import::commit`).
+async fn save_import_in_background<R: Store>(
+    repo: Arc<Mutex<R>>,
+    preview: Arc<ImportPreview>,
+) -> Result<SaveSummary, String> {
+    with_repo(repo, move |repo| import::commit(repo, &preview)).await
+}
+
+/// Kurları TCMB'den indirip depoya yazar. Ağ beklemesi async (iş parçacığı tutmaz), yazma
+/// `spawn_blocking`'de.
+async fn update_rates_in_background<R: Store>(
+    repo: Arc<Mutex<R>>,
+    url: String,
+    policy: RetryPolicy,
+) -> Result<RatesUpdate, String> {
+    let describe = |error: cuzdan_worker::tcmb::RateError| {
+        tracing::warn!(%error, "kurlar alınamadı");
+        rates::describe_error(&error)
+    };
+    let client = TcmbClient::with_url(url, policy, RATES_TIMEOUT).map_err(describe)?;
+    // İptal `abortable` ile yapılır (bkz. `Effect::UpdateRates`); belirteç yalnızca imza gereği.
+    let fetched = client
+        .fetch(&CancellationToken::new())
+        .await
+        .map_err(describe)?;
+    let Some(update) = RatesUpdate::new(fetched) else {
+        return Err("Kurlar alınamadı: TCMB boş bir liste döndü.".to_string());
+    };
+    with_repo(repo, move |repo| -> Result<RatesUpdate, RepositoryError> {
+        repo.save_rates(&update.rates)?;
+        Ok(update)
+    })
+    .await
+}
+
 /// Sınıflandırmayı arka planda yazar (`edit::apply`).
-async fn save_in_background<R>(
+async fn save_in_background<R: Store>(
     repo: Arc<Mutex<R>>,
     rules_path: PathBuf,
     classification: Classification,
-) -> Result<Saved, String>
-where
-    R: TransactionRepository + Send + 'static,
-{
+) -> Result<Saved, String> {
     // [OGREN] Closure'un dönüş tipi AÇIKÇA yazıldı (`-> Result<Saved, EditError>`). Yazılmadığında
     // E0283 ("type annotations needed ... cannot infer type of the type parameter `E`") çıktı:
     // `?` hatayı `From::from` ile HERHANGİ bir tipe çevirebilir, `with_repo` da yalnızca
@@ -182,14 +346,11 @@ where
 }
 
 /// Adımı arka planda geri alır (`edit::undo`).
-async fn undo_in_background<R>(
+async fn undo_in_background<R: Store>(
     repo: Arc<Mutex<R>>,
     rules_path: PathBuf,
     step: Step,
-) -> Result<Reverted, String>
-where
-    R: TransactionRepository + Send + 'static,
-{
+) -> Result<Reverted, String> {
     with_repo(repo, move |repo| -> Result<Reverted, EditError> {
         let undone = edit::undo(repo, &rules_path, &step)?;
         Ok(Reverted {
@@ -209,7 +370,7 @@ where
 /// Depoyu kilitleyip `work`'ü engelleyici iş parçacığında çalıştırır; hatayı metne çevirir.
 async fn with_repo<R, T, E, F>(repo: Arc<Mutex<R>>, work: F) -> Result<T, String>
 where
-    R: TransactionRepository + Send + 'static,
+    R: Send + 'static,
     T: Send + 'static,
     E: std::fmt::Display,
     F: FnOnce(&mut R) -> Result<T, E> + Send + 'static,
@@ -246,15 +407,12 @@ where
 // [KIYAS] C#'taki `await Task.Run(() => repo.Load())` ile aynı fikir. Fark: C# derleyicisi
 // `repo`'nun iş parçacıkları arasında güvenle paylaşılıp paylaşılamayacağını kontrol etmez;
 // Rust `Send`/`Sync` trait'leriyle bunu derleme zamanında zorunlu kılar.
-async fn load_in_background<R>(
+async fn load_in_background<R: Store>(
     repo: Arc<Mutex<R>>,
     config: Arc<GuiConfig>,
     month: Option<YearMonth>,
     today: NaiveDate,
-) -> Result<Loaded, String>
-where
-    R: TransactionRepository + Send + 'static,
-{
+) -> Result<Loaded, String> {
     let joined = tokio::task::spawn_blocking(move || {
         // [DIKKAT] Kilit zehirlenmesi (poisoning): kilit tutulurken bir iş parçacığı panik
         // ederse `lock()` sonraki çağrılarda `Err` döner, çünkü korunan veri yarım kalmış
@@ -281,14 +439,36 @@ where
     }
 }
 
-/// Klavye kısayolları: `1`–`7` ekranlar, `←`/`→` ay.
-fn subscription<R>(_app: &App<R>) -> Subscription<Message> {
+/// Abonelikler: klavye, pencereye bırakılan dosyalar ve (gerektiğinde) saniyelik saat.
+fn subscription<R>(app: &App<R>) -> Subscription<Message> {
     // [OGREN] `filter_map`'e verilen fonksiyon HİÇBİR ŞEY YAKALAMAMALI (non-capturing): iced
     // aboneliği fonksiyonun TİPİNE göre tanır ve her çizimde aynı aboneliği yeniden başlatmamak
     // için onu karşılaştırır. Yakalama yapan bir closure verince iced derleme zamanında
     // (`const` bloğundaki sıfır boyut denetimiyle) hata verir. Çözüm: düz bir fonksiyon
     // (`map_key`) vermek; fonksiyon öğeleri sıfır boyutludur (bkz. derleyici günlüğü, M13).
-    keyboard::listen().filter_map(map_key)
+    let mut subscriptions = vec![
+        keyboard::listen().filter_map(map_key),
+        window::events().filter_map(map_window),
+    ];
+    // Saat yalnızca durum isterse var (bkz. `State::needs_clock`): liste değişince iced eski
+    // aboneliği durdurur, yenisini başlatır.
+    if app.state.needs_clock() {
+        subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
+    }
+    // [OGREN] `Subscription::batch` birden çok aboneliği tek bir değerde birleştirir; her biri
+    // kendi kimliğiyle ayrı ayrı izlenir.
+    Subscription::batch(subscriptions)
+}
+
+/// Pencere olayları: sürüklenen ve bırakılan dosyalar. Gerisi yok sayılır.
+fn map_window((_id, event): (window::Id, window::Event)) -> Option<Message> {
+    let message = match event {
+        window::Event::FileHovered(_) => ImportMessage::Hovered,
+        window::Event::FilesHoveredLeft => ImportMessage::HoverLeft,
+        window::Event::FileDropped(path) => ImportMessage::Dropped(path),
+        _ => return None,
+    };
+    Some(Message::Import(message))
 }
 
 /// iced'in tuş olayını bizim mesajımıza çevirir.
@@ -308,6 +488,7 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
         };
         return match character.as_str() {
             "z" | "Z" => Some(Message::Undo),
+            "o" | "O" => Some(Message::Import(ImportMessage::PickFile)),
             other => other
                 .parse::<usize>()
                 .ok()
@@ -339,10 +520,7 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
 ///
 /// Depo generic'tir: `cuzdan-cli` SQLite deposunu, veritabanı dosyası yoksa boş bir bellek
 /// deposunu verir (ilk açılış ekranı). Bu crate hangisi olduğunu bilmez.
-pub fn run<R>(repo: R, config: GuiConfig) -> Result<(), GuiError>
-where
-    R: TransactionRepository + Send + 'static,
-{
+pub fn run<R: Store>(repo: R, config: GuiConfig) -> Result<(), GuiError> {
     let repo = Arc::new(Mutex::new(repo));
     let config = Arc::new(config);
 
@@ -444,17 +622,104 @@ mod tests {
         assert!(matches!(map_key(escape), Some(Message::Escape)));
     }
 
-    #[tokio::test]
-    async fn background_load_reads_through_the_port() {
-        let repo = Arc::new(Mutex::new(InMemoryRepository::new()));
-        let config = Arc::new(GuiConfig {
+    #[test]
+    fn ctrl_o_opens_the_file_picker() {
+        let ctrl_o = press(Key::Character("o".into()), Modifiers::CTRL);
+        assert!(matches!(
+            map_key(ctrl_o),
+            Some(Message::Import(ImportMessage::PickFile))
+        ));
+    }
+
+    #[test]
+    fn dropped_and_hovered_files_become_import_messages() {
+        let id = window::Id::unique();
+        let dropped = map_window((id, window::Event::FileDropped(PathBuf::from("e.csv"))));
+        assert!(matches!(
+            dropped,
+            Some(Message::Import(ImportMessage::Dropped(path))) if path.as_path() == std::path::Path::new("e.csv")
+        ));
+        assert!(map_window((id, window::Event::FilesHoveredLeft)).is_some());
+        assert!(map_window((id, window::Event::Focused)).is_none());
+    }
+
+    fn config() -> Arc<GuiConfig> {
+        let formats = cuzdan_import::format::FormatFile::from_toml_str(include_str!(
+            "../../../config/bicimler.toml"
+        ))
+        .unwrap();
+        Arc::new(GuiConfig {
             budget: Budget::default(),
             database_label: "bellek".to_string(),
             rules: RuleSet::default(),
             rules_path: PathBuf::from("kurallar.toml"),
-        });
+            formats: FormatRegistry::from_format_file(formats).unwrap(),
+            rates_url: "http://127.0.0.1:9/today.xml".to_string(),
+        })
+    }
+
+    #[tokio::test]
+    async fn background_load_reads_through_the_port() {
+        let repo = Arc::new(Mutex::new(InMemoryRepository::new()));
         let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
-        let loaded = load_in_background(repo, config, None, today).await;
+        let loaded = load_in_background(repo, config(), None, today).await;
         assert_eq!(loaded, Ok(Loaded::Empty));
+    }
+
+    #[tokio::test]
+    async fn background_import_writes_only_after_the_preview_is_saved() {
+        let repo = Arc::new(Mutex::new(InMemoryRepository::new()));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/ornek_borc_alacak.csv");
+        let request = ImportRequest::detect(path);
+
+        let (returned, result) = prepare_in_background(
+            Arc::clone(&repo),
+            config(),
+            request.clone(),
+            Rules::default(),
+        )
+        .await;
+        assert_eq!(returned, request);
+        let preview = result.unwrap();
+        assert!(repo.lock().unwrap().find_all().unwrap().is_empty());
+
+        let saved = save_import_in_background(Arc::clone(&repo), Arc::clone(&preview))
+            .await
+            .unwrap();
+        assert_eq!(saved.inserted, preview.counts().new);
+        assert_eq!(
+            repo.lock().unwrap().find_all().unwrap().len(),
+            saved.inserted
+        );
+    }
+
+    #[tokio::test]
+    async fn rate_update_without_network_fails_quickly_with_a_clear_message() {
+        // Kabul kriteri: ağ yokken anlaşılır hata. Bağlanılamayan bir adres "ağ yok"u taklit
+        // eder: önce boş bir kapı (port) alıp hemen bırakıyoruz, o kapıyı dinleyen kimse kalmıyor.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+
+        let repo = Arc::new(Mutex::new(InMemoryRepository::new()));
+        let policy = RetryPolicy {
+            max_attempts: 1,
+            ..RetryPolicy::default()
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(20),
+            update_rates_in_background(
+                Arc::clone(&repo),
+                format!("http://{address}/today.xml"),
+                policy,
+            ),
+        )
+        .await
+        .expect("ağ hatası zaman aşımından önce dönmeli");
+
+        let message = result.unwrap_err();
+        assert!(message.contains("TCMB'ye ulaşılamadı"), "{message}");
+        assert!(repo.lock().unwrap().load_rates().unwrap().is_empty());
     }
 }

@@ -12,11 +12,12 @@ use cuzdan_core::error::RepositoryError;
 use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::MonthlyReport;
-use cuzdan_core::repository::TransactionRepository;
+use cuzdan_core::repository::{RateStore, TransactionRepository};
 use cuzdan_core::transaction::Transaction;
 
 use crate::chart::SpendingSeries;
 use crate::inbox::InboxData;
+use crate::rates;
 use crate::table::TableData;
 
 /// Bir ay için ekranda gösterilecek her şey. Yüklendikten sonra değişmez (yalnızca okunur).
@@ -48,6 +49,8 @@ pub struct Snapshot {
     pub all_uncategorized: usize,
     /// Depodaki toplam işlem sayısı (kenar çubuğundaki durum satırı).
     pub transaction_count: usize,
+    /// Depodaki en yeni kurun tarihi (kenar çubuğundaki "Kurlar" satırı; hiç kur yoksa `None`).
+    pub latest_rate: Option<NaiveDate>,
 }
 
 /// Kategorisiz işlemlerin özeti.
@@ -89,7 +92,7 @@ pub enum Loaded {
 /// let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
 /// assert_eq!(load(&repo, &Budget::default(), None, today).unwrap(), Loaded::Empty);
 /// ```
-pub fn load<R: TransactionRepository>(
+pub fn load<R: TransactionRepository + RateStore>(
     repo: &R,
     budget: &Budget,
     month: Option<YearMonth>,
@@ -135,6 +138,8 @@ pub fn load<R: TransactionRepository>(
     let spending = SpendingSeries::build(month, today, &transactions);
     let inbox = InboxData::build(&transactions);
     let transaction_count = transactions.len();
+    // Kurlar ayrı bir tablo ve günde birkaç satır: yıllarca birikse bile birkaç bin satır.
+    let latest_rate = rates::latest_date(&repo.load_rates()?);
 
     // [OGREN] SON KULLANIMDAN SONRA TAŞIMA (move): yukarıdaki her hesap `transactions`'ı ödünç
     // aldı (`&transactions`, `.iter()`). Artık ona başka ihtiyaç yok; `into_iter` vektörün
@@ -159,6 +164,7 @@ pub fn load<R: TransactionRepository>(
         month_uncategorized,
         all_uncategorized,
         transaction_count,
+        latest_rate,
     })))
 }
 

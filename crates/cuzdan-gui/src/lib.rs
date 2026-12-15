@@ -14,9 +14,10 @@ mod icon;
 pub mod import;
 pub mod inbox;
 mod plot;
+pub mod rates;
 pub mod state;
 pub mod table;
 pub mod theme;
 mod view;
 
-pub use app::{GuiConfig, GuiError, run};
+pub use app::{GuiConfig, GuiError, Store, run};
