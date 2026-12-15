@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use chrono::Local;
+use chrono::{Local, NaiveDate};
 use cuzdan_core::budget::Budget;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::repository::TransactionRepository;
@@ -82,7 +82,12 @@ where
         match effect {
             Effect::None => Task::none(),
             Effect::Load(month) => Task::perform(
-                load_in_background(Arc::clone(&self.repo), Arc::clone(&self.config), month),
+                load_in_background(
+                    Arc::clone(&self.repo),
+                    Arc::clone(&self.config),
+                    month,
+                    self.state.today,
+                ),
                 Message::Loaded,
             ),
         }
@@ -103,6 +108,7 @@ async fn load_in_background<R>(
     repo: Arc<Mutex<R>>,
     config: Arc<GuiConfig>,
     month: Option<YearMonth>,
+    today: NaiveDate,
 ) -> Result<Loaded, String>
 where
     R: TransactionRepository + Send + 'static,
@@ -116,7 +122,7 @@ where
         let repo = repo
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        data::load(&*repo, &config.budget, month)
+        data::load(&*repo, &config.budget, month, today)
     })
     .await;
 
@@ -243,7 +249,8 @@ mod tests {
             budget: Budget::default(),
             database_label: "bellek".to_string(),
         });
-        let loaded = load_in_background(repo, config, None).await;
+        let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let loaded = load_in_background(repo, config, None, today).await;
         assert_eq!(loaded, Ok(Loaded::Empty));
     }
 }

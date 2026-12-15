@@ -6,12 +6,15 @@
 
 use std::sync::Arc;
 
+use chrono::NaiveDate;
 use cuzdan_core::budget::{Budget, BudgetStatus};
 use cuzdan_core::error::RepositoryError;
 use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::MonthlyReport;
 use cuzdan_core::repository::TransactionRepository;
+
+use crate::chart::SpendingSeries;
 
 /// Bir ay için ekranda gösterilecek her şey. Yüklendikten sonra değişmez (yalnızca okunur).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +29,12 @@ pub struct Snapshot {
     pub report: MonthlyReport,
     /// Bütçe durumları, en riskliden en az riskliye.
     pub budget: Vec<BudgetStatus>,
+    /// Birikimli harcama grafiğinin verisi (bu ay ve geçen ay).
+    // [TASARIM] Kategori çubukları ve bütçe göstergeleri burada SAKLANMAZ: onlar yalnızca
+    // `report` ve `budget` alanlarından türer ve görünüm onları her çizimde ucuzca (birkaç satır)
+    // yeniden kurar (`chart::category_bars`). Birikimli seri ise iki ayın BÜTÜN işlemlerine
+    // ihtiyaç duyar; işlemler anlık görüntüde tutulmadığı için seri yüklenirken bir kez hesaplanır.
+    pub spending: SpendingSeries,
     /// Bu aydaki kategorisiz işlem sayısı ve toplamı.
     pub month_uncategorized: Uncategorized,
     /// Bütün aylardaki kategorisiz işlem sayısı (kenar çubuğundaki rozet).
@@ -57,7 +66,8 @@ pub enum Loaded {
     Ready(Arc<Snapshot>),
 }
 
-/// Depodan bir ayın verisini toplar. `month` verilmezse en yeni işlemin ayı seçilir.
+/// Depodan bir ayın verisini toplar. `month` verilmezse en yeni işlemin ayı seçilir. `today`,
+/// sürmekte olan ayın grafiğinin nerede kesileceğini belirler.
 ///
 /// Verilen ay depodaki aralığın dışındaysa en yakın sınıra çekilir: ekran hiçbir zaman veri
 /// olmayan bir yöne "kayamaz".
@@ -69,12 +79,14 @@ pub enum Loaded {
 /// use cuzdan_gui::data::{load, Loaded};
 ///
 /// let repo = InMemoryRepository::new();
-/// assert_eq!(load(&repo, &Budget::default(), None).unwrap(), Loaded::Empty);
+/// let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+/// assert_eq!(load(&repo, &Budget::default(), None, today).unwrap(), Loaded::Empty);
 /// ```
 pub fn load<R: TransactionRepository>(
     repo: &R,
     budget: &Budget,
     month: Option<YearMonth>,
+    today: NaiveDate,
 ) -> Result<Loaded, RepositoryError> {
     // [TASARIM] Tek bir `find_all` ile her şeyi (aralık, sayılar, rapor) aynı veriden hesaplıyoruz.
     // Ayrı sorgular (ay için `find_by_month`, sayılar için ayrı sayımlar) daha az satır okurdu ama
@@ -120,6 +132,7 @@ pub fn load<R: TransactionRepository>(
         latest_month,
         report,
         budget: budget_statuses,
+        spending: SpendingSeries::build(month, today, &transactions),
         month_uncategorized,
         all_uncategorized,
         transaction_count: transactions.len(),
@@ -129,7 +142,6 @@ pub fn load<R: TransactionRepository>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
     use cuzdan_core::category::Category;
     use cuzdan_core::repository::InMemoryRepository;
     use cuzdan_core::transaction::Transaction;
@@ -154,6 +166,10 @@ mod tests {
         text.parse().unwrap()
     }
 
+    fn today() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 15).unwrap()
+    }
+
     fn ready(loaded: Loaded) -> Arc<Snapshot> {
         match loaded {
             Loaded::Ready(snapshot) => snapshot,
@@ -167,7 +183,7 @@ mod tests {
             tx(1, (2026, 10, 3), -1_000, Some("Market")),
             tx(2, (2026, 12, 9), -2_000, Some("Market")),
         ]);
-        let snapshot = ready(load(&repo, &Budget::default(), None).unwrap());
+        let snapshot = ready(load(&repo, &Budget::default(), None, today()).unwrap());
         assert_eq!(snapshot.month, month("2026-12"));
         assert_eq!(snapshot.earliest_month, month("2026-10"));
         assert_eq!(snapshot.latest_month, month("2026-12"));
@@ -178,8 +194,8 @@ mod tests {
     fn requested_month_outside_the_data_is_clamped() {
         let repo = repo_with(&[tx(1, (2026, 11, 3), -1_000, None)]);
         let budget = Budget::default();
-        let later = ready(load(&repo, &budget, Some(month("2027-03"))).unwrap());
-        let earlier = ready(load(&repo, &budget, Some(month("2025-01"))).unwrap());
+        let later = ready(load(&repo, &budget, Some(month("2027-03")), today()).unwrap());
+        let earlier = ready(load(&repo, &budget, Some(month("2025-01")), today()).unwrap());
         assert_eq!(later.month, month("2026-11"));
         assert_eq!(earlier.month, month("2026-11"));
     }
@@ -192,7 +208,8 @@ mod tests {
             tx(3, (2026, 12, 10), -7_500, None),
             tx(4, (2026, 12, 11), -9_000, Some("Market")),
         ]);
-        let snapshot = ready(load(&repo, &Budget::default(), Some(month("2026-12"))).unwrap());
+        let snapshot =
+            ready(load(&repo, &Budget::default(), Some(month("2026-12")), today()).unwrap());
         assert_eq!(
             snapshot.month_uncategorized,
             Uncategorized {
@@ -201,6 +218,21 @@ mod tests {
             }
         );
         assert_eq!(snapshot.all_uncategorized, 3);
+    }
+
+    #[test]
+    fn spending_series_covers_the_shown_and_previous_month() {
+        let repo = repo_with(&[
+            tx(1, (2026, 10, 20), -4_000, Some("Market")),
+            tx(2, (2026, 11, 3), -1_000, Some("Market")),
+            tx(3, (2026, 12, 9), -2_000, Some("Market")),
+        ]);
+        let snapshot =
+            ready(load(&repo, &Budget::default(), Some(month("2026-11")), today()).unwrap());
+        assert_eq!(snapshot.spending.month, month("2026-11"));
+        assert_eq!(snapshot.spending.current_total(), Money::from_kurus(1_000));
+        assert_eq!(snapshot.spending.previous_total(), Money::from_kurus(4_000));
+        assert!(!snapshot.spending.is_partial(), "Kasım bitti: ayın tamamı");
     }
 
     #[test]
@@ -214,7 +246,7 @@ mod tests {
              [[limit]]\nkategori = \"Market\"\naylik = \"1.000,00\"\n",
         )
         .unwrap();
-        let snapshot = ready(load(&repo, &budget, None).unwrap());
+        let snapshot = ready(load(&repo, &budget, None, today()).unwrap());
         let names: Vec<&str> = snapshot
             .budget
             .iter()

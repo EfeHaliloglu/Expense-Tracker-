@@ -259,6 +259,7 @@ mod tests {
     use super::*;
     use cuzdan_core::report::MonthlyReport;
 
+    use crate::chart::SpendingSeries;
     use crate::data::Uncategorized;
 
     fn today() -> NaiveDate {
@@ -276,6 +277,7 @@ mod tests {
             latest_month: month(latest),
             report: MonthlyReport::build(month(shown), &[]),
             budget: Vec::new(),
+            spending: SpendingSeries::build(month(shown), today(), &[]),
             month_uncategorized: Uncategorized::default(),
             all_uncategorized: 0,
             transaction_count: 1,
