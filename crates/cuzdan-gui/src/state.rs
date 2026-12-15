@@ -7,9 +7,12 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
+use cuzdan_core::transaction::Transaction;
 
 use crate::data::{Loaded, Snapshot};
+use crate::table::{self, CategoryFilter, SortColumn, TableQuery, Viewport};
 
 /// Kenar çubuğundaki ekranlar, kısayol sırasıyla (`1`–`7`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,8 +75,7 @@ impl Screen {
     /// Ekran henüz yapılmadıysa hangi aşamada yapılacağı (yer tutucu ekranda gösterilir).
     pub fn planned_stage(self) -> Option<&'static str> {
         match self {
-            Screen::Summary => None,
-            Screen::Transactions => Some("M15"),
+            Screen::Summary | Screen::Transactions => None,
             Screen::Uncategorized | Screen::Rules => Some("M16"),
             Screen::Import => Some("M17"),
             Screen::Budget | Screen::Settings => Some("M18"),
@@ -123,15 +125,68 @@ pub enum Message {
     Retry,
     /// Arka plandaki yükleme bitti.
     Loaded(Result<Loaded, String>),
+    /// İşlemler: arama kutusu değişti.
+    SearchChanged(String),
+    /// İşlemler: "en az" tutar kutusu değişti.
+    MinAmountChanged(String),
+    /// İşlemler: kategori süzgeç düğmesi.
+    FilterCategory(CategoryFilter),
+    /// İşlemler: sütun başlığına tıklandı.
+    SortBy(SortColumn),
+    /// İşlemler: satıra tıklandı (seçer ve ayrıntı panelini açar).
+    Select(u32),
+    /// `j`: sonraki satır.
+    SelectNext,
+    /// `k`: önceki satır.
+    SelectPrevious,
+    /// `Enter`: ayrıntı panelini aç/kapa.
+    ToggleDetail,
+    /// `Esc`: aramayı temizle, arama boşsa paneli kapat.
+    Escape,
+    /// `/`: İşlemler ekranına geç ve arama kutusuna odaklan.
+    FocusSearch,
+    /// İşlemler tablosu kaydırıldı (görünen alan değişti).
+    TableScrolled(Viewport),
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// [OGREN] `Eq` artık türetilmiyor, yalnızca `PartialEq`: `ScrollTableTo` bir `f32` taşıyor ve
+// `f32` `Eq` DEĞİLDİR, çünkü `NaN != NaN`. `Eq` "her değer kendine eşittir" (yansıma) sözü verir;
+// kayan noktalı sayılar bu sözü tutamaz. Testlerdeki `assert_eq!` için `PartialEq` yeterli.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Effect {
     /// Bir şey yapma.
     None,
     /// Bu ayın verisini yükle (`None`: en yeni ay).
     Load(Option<YearMonth>),
+    /// Arama kutusuna odaklan.
+    FocusSearch,
+    /// İşlemler tablosunu bu dikey konuma kaydır (piksel).
+    ScrollTableTo(f32),
+}
+
+/// İşlemler ekranının durumu: kullanıcının SEÇTİKLERİ. Süzülmüş liste burada değil, her seferinde
+/// `table::apply` ile türetilir (ADR 0022).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableState {
+    /// Arama, süzgeçler ve sıralama.
+    pub query: TableQuery,
+    /// "En az" kutusunda yazan metin. Ayrıştırılmış değer `query.min_amount`'ta; metin ayrıca
+    /// tutulur, çünkü kullanıcı yazarken ("1.2" gibi) metin henüz geçerli bir tutar olmayabilir.
+    pub min_amount_text: String,
+    /// Seçili işlemin kimliği (satır numarası değil; bkz. `table::keep_selection`).
+    pub selected: Option<u32>,
+    /// Ayrıntı paneli açık mı?
+    pub detail_open: bool,
+    /// Tablonun görünen alanı (satır penceresi ve kaydırma için).
+    pub viewport: Viewport,
+}
+
+impl TableState {
+    /// "En az" kutusundaki metin geçerli bir tutar değil mi? (Boş metin geçerlidir: süzgeç yok.)
+    pub fn min_amount_invalid(&self) -> bool {
+        !self.min_amount_text.trim().is_empty() && self.query.min_amount.is_none()
+    }
 }
 
 /// Uygulamanın bütün durumu.
@@ -143,6 +198,8 @@ pub struct State {
     pub data: Data,
     /// Bugünün tarihi ("ay sürüyor" yazısı için). Dışarıdan verilir ki testler sabit gün kullansın.
     pub today: NaiveDate,
+    /// İşlemler ekranının durumu. Ay değişse de korunur: arama ve süzgeçler aynı kalır.
+    pub table: TableState,
 }
 
 impl State {
@@ -152,6 +209,7 @@ impl State {
             screen: Screen::Summary,
             data: Data::Loading,
             today,
+            table: TableState::default(),
         };
         (state, Effect::Load(None))
     }
@@ -177,6 +235,11 @@ impl State {
     pub fn can_go_next(&self) -> bool {
         self.snapshot()
             .is_some_and(|s| s.month < s.latest_month && !self.is_reloading())
+    }
+
+    /// İşlemler tablosunda görünen satırlar (süzülmüş ve sıralanmış).
+    pub fn visible_rows(&self) -> Vec<&Transaction> {
+        rows_of(&self.data, &self.table.query)
     }
 
     fn is_reloading(&self) -> bool {
@@ -219,12 +282,115 @@ impl State {
                         reloading: false,
                     },
                 };
+                // Başka bir ay geldi: eski seçim bu ayda yoksa kalkar.
+                self.refresh_selection();
                 Effect::None
             }
             Message::Loaded(Err(error)) => {
                 self.data = Data::Failed(error);
                 Effect::None
             }
+            Message::SearchChanged(text) => {
+                self.table.query.search = text;
+                self.after_query_change()
+            }
+            Message::MinAmountChanged(text) => {
+                // Geçersiz metin (yazılırken "1.2" gibi) süzgeci KALDIRIR; kutu kırmızıya döner
+                // (`min_amount_invalid`). Eski geçerli değerde takılı kalmak, ekranda yazanla
+                // tablonun uyuşmaması demek olurdu.
+                self.table.query.min_amount = parse_min_amount(&text);
+                self.table.min_amount_text = text;
+                self.after_query_change()
+            }
+            Message::FilterCategory(filter) => {
+                self.table.query.category = filter;
+                self.after_query_change()
+            }
+            Message::SortBy(column) => {
+                self.table.query.sort = self.table.query.sort.toggled(column);
+                self.after_query_change()
+            }
+            Message::Select(id) => {
+                self.table.selected = Some(id);
+                self.table.detail_open = true;
+                Effect::None
+            }
+            Message::SelectNext => self.step_selection(true),
+            Message::SelectPrevious => self.step_selection(false),
+            Message::ToggleDetail => {
+                if !self.on_transactions() {
+                    return Effect::None;
+                }
+                if self.table.selected.is_some() {
+                    self.table.detail_open = !self.table.detail_open;
+                    return Effect::None;
+                }
+                // Seçim yokken Enter: ilk satırı seç ve aç.
+                let effect = self.step_selection(true);
+                self.table.detail_open = self.table.selected.is_some();
+                effect
+            }
+            Message::Escape => {
+                if !self.on_transactions() {
+                    return Effect::None;
+                }
+                if !self.table.query.search.is_empty() {
+                    self.table.query.search.clear();
+                    return self.after_query_change();
+                }
+                self.table.detail_open = false;
+                Effect::None
+            }
+            Message::FocusSearch => {
+                self.screen = Screen::Transactions;
+                Effect::FocusSearch
+            }
+            Message::TableScrolled(viewport) => {
+                self.table.viewport = viewport;
+                Effect::None
+            }
+        }
+    }
+
+    fn on_transactions(&self) -> bool {
+        self.screen == Screen::Transactions && self.snapshot().is_some()
+    }
+
+    /// Sorgu değişti: seçim hâlâ görünüyorsa korunur ve görünür alana getirilir; yoksa kalkar
+    /// ve tablo başa döner.
+    fn after_query_change(&mut self) -> Effect {
+        self.refresh_selection();
+        let rows = rows_of(&self.data, &self.table.query);
+        match table::position(&rows, self.table.selected) {
+            Some(index) => reveal(index, self.table.viewport),
+            None => Effect::ScrollTableTo(0.0),
+        }
+    }
+
+    fn refresh_selection(&mut self) {
+        let rows = self.visible_rows();
+        self.table.selected = table::keep_selection(&rows, self.table.selected);
+    }
+
+    /// `j`/`k`: seçimi bir satır kaydırır, gerekirse tabloyu da.
+    fn step_selection(&mut self, forward: bool) -> Effect {
+        if !self.on_transactions() {
+            return Effect::None;
+        }
+        // [OGREN] AYRIK ALAN ÖDÜNÇLERİ (disjoint field borrows). İlk sürümde burada
+        // `let rows = self.visible_rows();` vardı ve derleyici E0506 verdi: "cannot assign to
+        // `self.table.selected` because it is borrowed". Sebep: METOT çağrısı (`&self`) `self`'in
+        // TAMAMINI ödünç alır; dönen `rows` yaşadıkça `self`'in hiçbir alanı değiştirilemez.
+        // Derleyici fonksiyonun içine bakmaz, yalnızca imzaya güvenir. `rows_of(&self.data, ..)`
+        // ise yalnızca `data` ve `table.query` alanlarını ödünç alır; `table.selected` ayrı bir
+        // alan olduğu için ona yazmak serbesttir. `refresh_selection` aynı kalıpla hata VERMEDİ:
+        // orada `rows` atamadan sonra bir daha kullanılmıyor ve ödünç son kullanımda bitiyor
+        // (NLL, "non-lexical lifetimes"). Ayrıntı: docs/ogrenme/M15, derleyici günlüğü.
+        let rows = rows_of(&self.data, &self.table.query);
+        self.table.selected = table::step(&rows, self.table.selected, forward);
+        match table::position(&rows, self.table.selected) {
+            Some(index) => reveal(index, self.table.viewport),
+            None => Effect::None,
         }
     }
 
@@ -254,6 +420,30 @@ impl State {
     }
 }
 
+/// Verinin ve sorgunun verdiği satırlar. Alanları ayrı ayrı aldığı için çağıran, aynı anda
+/// `State`'in başka alanlarına yazabilir (bkz. `step_selection`).
+fn rows_of<'a>(data: &'a Data, query: &TableQuery) -> Vec<&'a Transaction> {
+    match data {
+        Data::Ready { snapshot, .. } => table::apply(&snapshot.table, query),
+        _ => Vec::new(),
+    }
+}
+
+/// Seçili satır görünür alanın dışındaysa oraya kaydırma isteği.
+fn reveal(index: usize, viewport: Viewport) -> Effect {
+    table::scroll_to_reveal(index, viewport).map_or(Effect::None, Effect::ScrollTableTo)
+}
+
+/// "En az" kutusundaki metin: boşsa süzgeç yok; Türkçe tutar yazımı (`500`, `1.250,50`) kabul
+/// edilir, eksi işareti yok sayılır (süzgeç mutlak değere bakar).
+fn parse_min_amount(text: &str) -> Option<Money> {
+    let trimmed = text.trim().trim_start_matches(['-', '−']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse::<Money>().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +451,8 @@ mod tests {
 
     use crate::chart::SpendingSeries;
     use crate::data::Uncategorized;
+    use crate::table::{Sort, TableData};
+    use cuzdan_core::category::Category;
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 15).unwrap()
@@ -278,6 +470,7 @@ mod tests {
             report: MonthlyReport::build(month(shown), &[]),
             budget: Vec::new(),
             spending: SpendingSeries::build(month(shown), today(), &[]),
+            table: TableData::default(),
             month_uncategorized: Uncategorized::default(),
             all_uncategorized: 0,
             transaction_count: 1,
@@ -355,6 +548,168 @@ mod tests {
 
         assert_eq!(state.update(Message::Retry), Effect::Load(None));
         assert_eq!(state.data, Data::Loading);
+    }
+
+    // --- İşlemler tablosu ---
+
+    fn tx(id: u32, day: u32, description: &str, kurus: i64) -> Transaction {
+        Transaction::new(
+            id,
+            NaiveDate::from_ymd_opt(2026, 12, day).unwrap(),
+            description.to_string(),
+            Money::from_kurus(kurus),
+            Some(Category::new("Market").unwrap()),
+        )
+    }
+
+    /// İşlemler ekranında, üç işlemli Aralık. Varsayılan sırayla satırlar: [3, 2, 1].
+    fn on_transactions() -> State {
+        let mut snapshot = snapshot("2026-12", "2026-12", "2026-12");
+        snapshot.table = TableData::new(vec![
+            tx(1, 1, "MİGROS", -50_000),
+            tx(2, 5, "KAFE MOLA", -8_000),
+            tx(3, 9, "MİGROS JET", -2_000),
+        ]);
+        let (mut state, _) = State::new(today());
+        state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
+        state.update(Message::Navigate(Screen::Transactions));
+        state
+    }
+
+    fn visible_ids(state: &State) -> Vec<u32> {
+        state.visible_rows().iter().map(|t| t.id).collect()
+    }
+
+    #[test]
+    fn j_and_k_move_the_selection_in_visible_order() {
+        let mut state = on_transactions();
+        state.update(Message::SelectNext);
+        assert_eq!(state.table.selected, Some(3), "seçim yokken j: ilk satır");
+        state.update(Message::SelectNext);
+        assert_eq!(state.table.selected, Some(2));
+        state.update(Message::SelectPrevious);
+        assert_eq!(state.table.selected, Some(3));
+    }
+
+    #[test]
+    fn table_keys_do_nothing_on_other_screens() {
+        let mut state = on_transactions();
+        state.update(Message::Navigate(Screen::Summary));
+        assert_eq!(state.update(Message::SelectNext), Effect::None);
+        assert_eq!(state.table.selected, None);
+        assert_eq!(state.update(Message::ToggleDetail), Effect::None);
+    }
+
+    #[test]
+    fn selection_is_kept_when_the_filter_still_shows_it() {
+        let mut state = on_transactions();
+        state.update(Message::Select(1));
+        state.update(Message::SearchChanged("migros".into()));
+        assert_eq!(visible_ids(&state), [3, 1]);
+        assert_eq!(state.table.selected, Some(1), "MİGROS hâlâ görünüyor");
+
+        state.update(Message::SearchChanged("kafe".into()));
+        assert_eq!(state.table.selected, None, "süzgeç dışında kaldı");
+    }
+
+    #[test]
+    fn query_change_without_selection_scrolls_to_the_top() {
+        let mut state = on_transactions();
+        assert_eq!(
+            state.update(Message::SearchChanged("x".into())),
+            Effect::ScrollTableTo(0.0)
+        );
+    }
+
+    #[test]
+    fn stepping_below_the_viewport_scrolls_the_table() {
+        let mut state = on_transactions();
+        // Yalnızca bir satır sığıyor: ikinci satıra inmek kaydırma ister.
+        state.update(Message::TableScrolled(Viewport {
+            offset: 0.0,
+            height: table::ROW_HEIGHT,
+        }));
+        assert_eq!(state.update(Message::SelectNext), Effect::None);
+        assert_eq!(
+            state.update(Message::SelectNext),
+            Effect::ScrollTableTo(table::ROW_HEIGHT)
+        );
+    }
+
+    #[test]
+    fn clicking_a_row_selects_it_and_opens_the_detail_and_enter_closes_it() {
+        let mut state = on_transactions();
+        state.update(Message::Select(2));
+        assert!(state.table.detail_open);
+        state.update(Message::ToggleDetail);
+        assert!(!state.table.detail_open);
+        assert_eq!(state.table.selected, Some(2), "panel kapanınca seçim kalır");
+    }
+
+    #[test]
+    fn enter_without_selection_opens_the_first_row() {
+        let mut state = on_transactions();
+        state.update(Message::ToggleDetail);
+        assert_eq!(state.table.selected, Some(3));
+        assert!(state.table.detail_open);
+    }
+
+    #[test]
+    fn escape_clears_the_search_first_then_closes_the_detail() {
+        let mut state = on_transactions();
+        state.update(Message::Select(1));
+        state.update(Message::SearchChanged("migros".into()));
+        state.update(Message::Escape);
+        assert_eq!(state.table.query.search, "");
+        assert!(state.table.detail_open, "ilk Esc yalnızca aramayı temizler");
+        state.update(Message::Escape);
+        assert!(!state.table.detail_open);
+    }
+
+    #[test]
+    fn slash_opens_transactions_and_focuses_the_search() {
+        let mut state = ready("2026-12", "2026-12", "2026-12");
+        assert_eq!(state.update(Message::FocusSearch), Effect::FocusSearch);
+        assert_eq!(state.screen, Screen::Transactions);
+    }
+
+    #[test]
+    fn min_amount_accepts_turkish_amounts_and_flags_invalid_text() {
+        let mut state = on_transactions();
+        state.update(Message::MinAmountChanged("100".into()));
+        assert_eq!(
+            state.table.query.min_amount,
+            Some(Money::from_kurus(10_000))
+        );
+        assert_eq!(visible_ids(&state), [1], "yalnızca 500 ₺'lik MİGROS");
+        assert!(!state.table.min_amount_invalid());
+
+        state.update(Message::MinAmountChanged("yüz".into()));
+        assert_eq!(state.table.query.min_amount, None, "geçersiz metin süzmez");
+        assert!(state.table.min_amount_invalid());
+        assert_eq!(visible_ids(&state), [3, 2, 1]);
+
+        state.update(Message::MinAmountChanged("  ".into()));
+        assert!(!state.table.min_amount_invalid(), "boş kutu geçerlidir");
+    }
+
+    #[test]
+    fn sorting_by_amount_then_again_reverses() {
+        let mut state = on_transactions();
+        state.update(Message::SortBy(SortColumn::Amount));
+        assert_eq!(visible_ids(&state), [1, 2, 3], "en büyük gider üstte");
+        state.update(Message::SortBy(SortColumn::Amount));
+        assert_eq!(visible_ids(&state), [3, 2, 1]);
+        assert_ne!(state.table.query.sort, Sort::default());
+    }
+
+    #[test]
+    fn loading_another_month_drops_a_selection_that_is_not_there() {
+        let mut state = on_transactions();
+        state.update(Message::Select(2));
+        let november = snapshot("2026-11", "2026-11", "2026-12");
+        state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(november)))));
+        assert_eq!(state.table.selected, None);
     }
 
     #[test]

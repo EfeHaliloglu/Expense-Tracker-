@@ -13,8 +13,10 @@ use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::MonthlyReport;
 use cuzdan_core::repository::TransactionRepository;
+use cuzdan_core::transaction::Transaction;
 
 use crate::chart::SpendingSeries;
+use crate::table::TableData;
 
 /// Bir ay için ekranda gösterilecek her şey. Yüklendikten sonra değişmez (yalnızca okunur).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +37,8 @@ pub struct Snapshot {
     // yeniden kurar (`chart::category_bars`). Birikimli seri ise iki ayın BÜTÜN işlemlerine
     // ihtiyaç duyar; işlemler anlık görüntüde tutulmadığı için seri yüklenirken bir kez hesaplanır.
     pub spending: SpendingSeries,
+    /// İşlemler tablosunun verisi: bu ayın işlemleri ve arama anahtarları (arka planda kurulur).
+    pub table: TableData,
     /// Bu aydaki kategorisiz işlem sayısı ve toplamı.
     pub month_uncategorized: Uncategorized,
     /// Bütün aylardaki kategorisiz işlem sayısı (kenar çubuğundaki rozet).
@@ -125,6 +129,19 @@ pub fn load<R: TransactionRepository>(
             total: acc.total + t.amount,
         });
     let all_uncategorized = transactions.iter().filter(|t| t.category.is_none()).count();
+    let spending = SpendingSeries::build(month, today, &transactions);
+    let transaction_count = transactions.len();
+
+    // [OGREN] SON KULLANIMDAN SONRA TAŞIMA (move): yukarıdaki her hesap `transactions`'ı ödünç
+    // aldı (`&transactions`, `.iter()`). Artık ona başka ihtiyaç yok; `into_iter` vektörün
+    // SAHİPLİĞİNİ alır ve ayın işlemlerini kopyalamadan yeni vektöre taşır, kalanları bırakır
+    // (düşürür, drop). `.iter().filter(..).cloned()` aynı sonucu verirdi ama her işlemin
+    // açıklamasını ve kategorisini kopyalardı. Bu satırdan sonra `transactions` kullanılamaz:
+    // derleyici "value used after move" der.
+    let month_transactions: Vec<Transaction> = transactions
+        .into_iter()
+        .filter(|t| month.contains(t.date))
+        .collect();
 
     Ok(Loaded::Ready(Arc::new(Snapshot {
         month,
@@ -132,10 +149,11 @@ pub fn load<R: TransactionRepository>(
         latest_month,
         report,
         budget: budget_statuses,
-        spending: SpendingSeries::build(month, today, &transactions),
+        spending,
+        table: TableData::new(month_transactions),
         month_uncategorized,
         all_uncategorized,
-        transaction_count: transactions.len(),
+        transaction_count,
     })))
 }
 
@@ -233,6 +251,12 @@ mod tests {
         assert_eq!(snapshot.spending.current_total(), Money::from_kurus(1_000));
         assert_eq!(snapshot.spending.previous_total(), Money::from_kurus(4_000));
         assert!(!snapshot.spending.is_partial(), "Kasım bitti: ayın tamamı");
+        let table_ids: Vec<u32> = snapshot.table.transactions().iter().map(|t| t.id).collect();
+        assert_eq!(
+            table_ids.len(),
+            1,
+            "tablo yalnızca seçili ayın işlemlerini taşır"
+        );
     }
 
     #[test]
