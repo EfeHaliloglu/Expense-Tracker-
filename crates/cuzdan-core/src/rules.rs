@@ -238,6 +238,73 @@ impl RuleSet {
         assigned
     }
 
+    // [OGREN] KURU ÇALIŞTIRMA (dry run): `plan` hiçbir şeyi değiştirmez, yalnızca "uygulasaydık ne
+    // olurdu?" listesini döner. Arayüzdeki önizleme bu listeyi GÖSTERİR, kaydetme aynı listeyi
+    // UYGULAR. "Önizlemede 14 dedi, kaydedince 15 oldu" gibi bir tutarsızlık bu yüzden imkânsız:
+    // iki ayrı hesap yok, tek bir hesap ve iki kullanım var (ROADMAP M16 kabul kriteri).
+    // Tek ömür (`'a`) iki girdiye birden: sonuçtaki `transaction` işlemlerden, `category` kurallardan
+    // ödünç alınır, ikisi de sonuç kadar yaşamalı. Ayrı ömürler (`'r`, `'t`) daha esnek olurdu ama
+    // çağıranlar ikisini hep birlikte tutuyor; burada sadelik kazanıyor.
+    /// Kategorisiz işlemlerden hangisinin hangi kategoriyi ALACAĞI; hiçbir şeyi değiştirmez.
+    /// Kategorisi olan işlemler atlanır (kurallar elle atanmış kategoriyi ezmez, ADR 0007).
+    ///
+    /// # Örnek
+    /// ```
+    /// use chrono::NaiveDate;
+    /// use cuzdan_core::money::Money;
+    /// use cuzdan_core::rules::RuleSet;
+    /// use cuzdan_core::transaction::Transaction;
+    ///
+    /// let rules = RuleSet::from_toml_str("[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n")
+    ///     .unwrap();
+    /// let day = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+    /// let items = vec![
+    ///     Transaction::new(1, day, "MİGROS".into(), Money::from_kurus(-100), None),
+    ///     Transaction::new(2, day, "KAFE".into(), Money::from_kurus(-100), None),
+    /// ];
+    /// let plan = rules.plan(&items);
+    /// assert_eq!(plan.len(), 1);
+    /// assert_eq!(plan[0].transaction.id, 1);
+    /// ```
+    pub fn plan<'a>(&'a self, transactions: &'a [Transaction]) -> Vec<Planned<'a>> {
+        transactions
+            .iter()
+            .filter(|transaction| transaction.category.is_none())
+            .filter_map(|transaction| {
+                self.categorize(&transaction.description)
+                    .map(|category| Planned {
+                        transaction,
+                        category,
+                    })
+            })
+            .collect()
+    }
+
+    // [OGREN] `self.rules.clone()`: burada klon gerçekten gerekli, borrow checker'ı susturmak için
+    // değil. Aday küme (`with_rule`) mevcut kümeyi DEĞİŞTİRMEMELİ: kullanıcı kalıbı yazarken her
+    // tuşta yeni bir aday kurulur ve vazgeçerse eskisi aynen kalmalı. Maliyet küçük: kural sayısı
+    // kadar `Rule`, ve `Regex::clone` derlenmiş ifadeyi kopyalamaz (içi `Arc`, sayaç artar).
+    // [TASARIM] Sonuç, aynı kuralı dosyanın SONUNA ekleyip dosyayı yeniden okumakla aynıdır:
+    // `new` kararlı sıraladığı için yeni kural, kendi önceliğindeki kuralların en sonuna düşer;
+    // dosyada da en sonda olacaktır (bkz. test `with_rule_matches_appending_to_the_file`).
+    /// Bu kümeye `rule` eklenmiş yeni bir küme; `self` değişmez.
+    pub fn with_rule(&self, rule: Rule) -> RuleSet {
+        let mut rules = self.rules.clone();
+        rules.push(rule);
+        RuleSet::new(rules)
+    }
+
+    /// Kurallarda geçen kategoriler, denenme sırasıyla ve tekrarsız.
+    pub fn categories(&self) -> Vec<&Category> {
+        let mut seen: Vec<&Category> = Vec::new();
+        for rule in &self.rules {
+            if !seen.contains(&&rule.category) {
+                seen.push(&rule.category);
+            }
+        }
+        seen
+    }
+
     /// Kural sayısı.
     pub fn len(&self) -> usize {
         self.rules.len()
@@ -246,6 +313,105 @@ impl RuleSet {
     /// Hiç kural yoksa `true`.
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
+    }
+}
+
+/// `RuleSet::plan` satırı: bu işlem bu kategoriyi alacak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Planned<'a> {
+    /// Kategorisiz işlem.
+    pub transaction: &'a Transaction,
+    /// Alacağı kategori.
+    pub category: &'a Category,
+}
+
+/// Kullanıcının arayüzde kurmakta olduğu, henüz kaydedilmemiş bir kural.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleDraft {
+    /// Kuralın kategorisi.
+    pub category: Category,
+    /// Eşleşme türü (`iceren` / `baslar` / `regex`).
+    pub kind: MatchKind,
+    /// Kullanıcının yazdığı kalıp, olduğu gibi (normalize edilmemiş).
+    pub pattern: String,
+}
+
+/// Doğrulanmış bir taslak: dosyaya eklenecek TOML bloğu ve onun kuralı.
+#[derive(Debug, Clone)]
+pub struct NewRule {
+    toml: String,
+    rule: Rule,
+}
+
+impl NewRule {
+    /// `kurallar.toml`'un sonuna eklenecek `[[kural]]` bloğu (sonunda satır sonu var).
+    pub fn toml(&self) -> &str {
+        &self.toml
+    }
+
+    /// Bloğun kuralı (önizleme için `RuleSet::with_rule`'a verilir).
+    pub fn rule(&self) -> &Rule {
+        &self.rule
+    }
+
+    /// Kuralın sahipliğini verir (`with_rule` sahip olunan bir `Rule` ister).
+    pub fn into_rule(self) -> Rule {
+        self.rule
+    }
+}
+
+impl RuleDraft {
+    // [TASARIM] Kural, TOML bloğu yazılıp AYNI ayrıştırıcıdan (`from_toml_str`) geri okunarak
+    // kurulur; elle bir `Rule` kurmuyoruz. Böylece önizlemedeki kural ile dosyaya yazılıp sonra
+    // yüklenecek kural aynı koddan geçer: normalize etme, regex derleme, boş kalıp denetimi tek
+    // yerde. İkinci bir yol olsaydı ("önizlemede eşleşti, dosyadan yüklenince eşleşmedi") ayrışma
+    // riski doğardı. Bedeli: her tuşta küçük bir TOML ayrıştırması (mikrosaniyeler).
+    // [DIKKAT] Düzenli ifade NORMALİZE EDİLMİŞ açıklamaya uygulanır (küçük harf, Türkçe harfsiz):
+    // `MİGROS` yazan bir regex hiçbir şeyle eşleşmez, `migros` yazan eşleşir.
+    /// Taslağı doğrular; geçerliyse TOML bloğunu ve kuralı döner.
+    ///
+    /// # Hatalar
+    /// Kalıp boşsa `RuleError::EmptyPattern`, düzenli ifade geçersizse `RuleError::InvalidRegex`.
+    ///
+    /// # Örnek
+    /// ```
+    /// use cuzdan_core::category::Category;
+    /// use cuzdan_core::rules::{MatchKind, RuleDraft, RuleSet};
+    ///
+    /// let draft = RuleDraft {
+    ///     category: Category::new("Ulaşım").unwrap(),
+    ///     kind: MatchKind::StartsWith,
+    ///     pattern: "Taksi".into(),
+    /// };
+    /// let new_rule = draft.build().unwrap();
+    /// assert_eq!(new_rule.toml(), "[[kural]]\nkategori = \"Ulaşım\"\nbaslar = [\"Taksi\"]\n");
+    /// let rules = RuleSet::default().with_rule(new_rule.into_rule());
+    /// assert_eq!(rules.categorize("TAKSİ DURAĞI").unwrap().name(), "Ulaşım");
+    /// ```
+    pub fn build(&self) -> Result<NewRule, RuleError> {
+        let category = toml::Value::String(self.category.name().to_string());
+        // [DIKKAT] Düzenli ifade KIRPILMAZ: `"^su "` sondaki boşlukla "su ile başlayan kelime"
+        // demektir, kırpmak anlamını değiştirir. Düz kalıplar ise ayrıştırıcıda zaten kırpılıyor.
+        let text = match self.kind {
+            MatchKind::Regex => self.pattern.as_str(),
+            MatchKind::Contains | MatchKind::StartsWith => self.pattern.trim(),
+        };
+        let pattern = toml::Value::String(text.to_string());
+        let matcher_line = match self.kind {
+            MatchKind::Contains => format!("iceren = [{pattern}]"),
+            MatchKind::StartsWith => format!("baslar = [{pattern}]"),
+            MatchKind::Regex => format!("regex = {pattern}"),
+        };
+        let toml = format!("[[kural]]\nkategori = {category}\n{matcher_line}\n");
+
+        let mut parsed = RuleSet::from_toml_str(&toml)?;
+        // [DIKKAT] Tek bloklu metinden tam bir kural çıkar; `pop` boş dönemez. Yine de `expect`
+        // yerine hata dönüyoruz: imkânsız durum bile panik değil, okunur bir hata olsun.
+        let rule = parsed.rules.pop().ok_or_else(|| RuleError::NoMatcher {
+            index: 1,
+            category: self.category.name().to_string(),
+        })?;
+        Ok(NewRule { toml, rule })
     }
 }
 
@@ -280,16 +446,13 @@ pub fn suggest_pattern(description: &str) -> String {
 /// Kalıp (kırpıldıktan ve normalize edildikten sonra) boşsa `None` döner: boş kalıp HER
 /// açıklamayla eşleşirdi (`RuleError::EmptyPattern`).
 pub fn new_rule_toml(category: &Category, pattern: &str) -> Option<String> {
-    let pattern = pattern.trim();
-    if normalize(pattern).trim().is_empty() {
-        return None;
-    }
-
-    let category_toml = toml::Value::String(category.name().to_string());
-    let pattern_toml = toml::Value::String(pattern.to_string());
-    Some(format!(
-        "[[kural]]\nkategori = {category_toml}\niceren = [{pattern_toml}]\n"
-    ))
+    let draft = RuleDraft {
+        category: category.clone(),
+        kind: MatchKind::Contains,
+        pattern: pattern.to_string(),
+    };
+    // `ok()`: `Result` → `Option`; hatanın türü burada önemsiz (tek olası hata boş kalıp).
+    draft.build().ok().map(|new_rule| new_rule.toml)
 }
 
 // [TASARIM] Ham / doğrulanmış ikili: TOML'dan okunan `RawRule` serde'nin istediği biçimdedir
@@ -465,6 +628,146 @@ mod tests {
     use super::*;
     use crate::money::Money;
     use chrono::NaiveDate;
+
+    fn draft(category: &str, kind: MatchKind, pattern: &str) -> RuleDraft {
+        RuleDraft {
+            category: Category::new(category).unwrap(),
+            kind,
+            pattern: pattern.to_string(),
+        }
+    }
+
+    fn uncategorized(id: u32, description: &str) -> Transaction {
+        Transaction::new(
+            id,
+            NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            description.to_string(),
+            Money::from_kurus(-100),
+            None,
+        )
+    }
+
+    #[test]
+    fn drafts_of_every_kind_build_and_match() {
+        let contains = draft("Market", MatchKind::Contains, "migros")
+            .build()
+            .unwrap();
+        assert!(contains.toml().contains("iceren = [\"migros\"]"));
+        let starts = draft("Ulaşım", MatchKind::StartsWith, "taksi")
+            .build()
+            .unwrap();
+        assert!(starts.toml().contains("baslar = [\"taksi\"]"));
+        let regex = draft("Faturalar", MatchKind::Regex, "^(elektrik|su) ")
+            .build()
+            .unwrap();
+        assert!(regex.toml().contains("regex = \"^(elektrik|su) \""));
+
+        let rules = RuleSet::default()
+            .with_rule(contains.into_rule())
+            .with_rule(starts.into_rule())
+            .with_rule(regex.into_rule());
+        assert_eq!(rules.categorize("MİGROS JET").unwrap().name(), "Market");
+        assert_eq!(rules.categorize("TAKSİ 12").unwrap().name(), "Ulaşım");
+        assert_eq!(
+            rules.categorize("ELEKTRİK FATURASI").unwrap().name(),
+            "Faturalar"
+        );
+        assert_eq!(rules.categorize("SU FATURASI").unwrap().name(), "Faturalar");
+    }
+
+    #[test]
+    fn invalid_drafts_are_refused_with_typed_errors() {
+        assert!(matches!(
+            draft("A", MatchKind::Contains, "   ").build(),
+            Err(RuleError::EmptyPattern { .. })
+        ));
+        assert!(matches!(
+            draft("A", MatchKind::Regex, "(acik").build(),
+            Err(RuleError::InvalidRegex { .. })
+        ));
+        assert!(matches!(
+            draft("A", MatchKind::Regex, "").build(),
+            Err(RuleError::EmptyPattern { .. })
+        ));
+    }
+
+    #[test]
+    fn with_rule_matches_appending_to_the_file() {
+        let existing = "[[kural]]\nkategori = \"Genel\"\niceren = [\"pos\"]\n\n\
+                        [[kural]]\nkategori = \"Öncelikli\"\noncelik = 5\niceren = [\"pos\"]\n";
+        let new_rule = draft("Yeni", MatchKind::Contains, "pos").build().unwrap();
+
+        let from_file =
+            RuleSet::from_toml_str(&format!("{existing}\n{}", new_rule.toml())).unwrap();
+        let in_memory = RuleSet::from_toml_str(existing)
+            .unwrap()
+            .with_rule(new_rule.into_rule());
+
+        let names = |set: &RuleSet| -> Vec<String> {
+            set.rules
+                .iter()
+                .map(|r| r.category.name().to_string())
+                .collect()
+        };
+        assert_eq!(names(&in_memory), names(&from_file));
+        assert_eq!(names(&in_memory), ["Öncelikli", "Genel", "Yeni"]);
+    }
+
+    #[test]
+    fn plan_lists_only_uncategorized_transactions_a_rule_catches() {
+        let set = rules("[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n");
+        let mut categorized = uncategorized(3, "MİGROS");
+        categorized.category = Some(Category::new("Ev").unwrap());
+        let items = vec![
+            uncategorized(1, "MİGROS"),
+            uncategorized(2, "KAFE"),
+            categorized,
+        ];
+
+        let plan = set.plan(&items);
+        let ids: Vec<u32> = plan.iter().map(|p| p.transaction.id).collect();
+        assert_eq!(ids, [1], "kategorisi olan (3) ezilmez, eşleşmeyen (2) yok");
+        assert_eq!(plan[0].category.name(), "Market");
+    }
+
+    #[test]
+    fn plan_agrees_with_categorize_all() {
+        // Kuru çalıştırma ile gerçek çalıştırma aynı sonucu vermeli.
+        let set = rules(
+            "[[kural]]\nkategori = \"Market\"\niceren = [\"migros\", \"a101\"]\n\n\
+             [[kural]]\nkategori = \"Yeme-İçme\"\niceren = [\"kafe\"]\n",
+        );
+        let mut items = vec![
+            uncategorized(1, "MİGROS"),
+            uncategorized(2, "KAFE MOLA"),
+            uncategorized(3, "BİLİNMEYEN"),
+            uncategorized(4, "A101"),
+        ];
+        let planned: Vec<(u32, String)> = set
+            .plan(&items)
+            .iter()
+            .map(|p| (p.transaction.id, p.category.name().to_string()))
+            .collect();
+
+        let assigned = set.categorize_all(&mut items);
+        let actual: Vec<(u32, String)> = items
+            .iter()
+            .filter_map(|t| t.category.as_ref().map(|c| (t.id, c.name().to_string())))
+            .collect();
+        assert_eq!(planned.len(), assigned);
+        assert_eq!(planned, actual);
+    }
+
+    #[test]
+    fn categories_are_unique_in_try_order() {
+        let set = rules(
+            "[[kural]]\nkategori = \"Market\"\niceren = [\"a\"]\n\n\
+             [[kural]]\nkategori = \"Ulaşım\"\noncelik = 1\niceren = [\"b\"]\n\n\
+             [[kural]]\nkategori = \"Market\"\niceren = [\"c\"]\n",
+        );
+        let names: Vec<&str> = set.categories().iter().map(|c| c.name()).collect();
+        assert_eq!(names, ["Ulaşım", "Market"]);
+    }
 
     fn rules(toml: &str) -> RuleSet {
         RuleSet::from_toml_str(toml).expect("test kuralları geçerli")

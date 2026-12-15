@@ -259,7 +259,10 @@ fn clear_category_makes_the_transaction_uncategorized_again<R: TransactionReposi
     let uncategorized = repo.find_uncategorized().unwrap();
     assert_eq!(uncategorized.len(), 1);
     assert_eq!(uncategorized[0].description, "MİGROS");
-    assert!(!repo.clear_category(9_999).unwrap(), "olmayan id hata değil");
+    assert!(
+        !repo.clear_category(9_999).unwrap(),
+        "olmayan id hata değil"
+    );
 }
 
 fn recategorized_transaction_is_not_imported_again<R: TransactionRepository>(repo: &mut R) {
