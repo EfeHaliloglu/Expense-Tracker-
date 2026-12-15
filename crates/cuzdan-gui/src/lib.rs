@@ -8,6 +8,7 @@
 mod app;
 pub mod chart;
 pub mod data;
+pub mod edit;
 pub mod format;
 mod icon;
 mod plot;
