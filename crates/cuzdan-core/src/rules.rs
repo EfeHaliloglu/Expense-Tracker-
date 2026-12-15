@@ -54,6 +54,25 @@ impl Matcher {
     // Burada doğru olan da bu: dönen kalıp kuralın içindeki `String`'tir, açıklamadan bir parça
     // değil. Açıklamanın bir parçasını döndürseydik (`&normalized_text[..]`) derleyici hata verir,
     // ömrü açıkça yazmamızı isterdi.
+    /// Eşleşme türü.
+    pub fn kind(&self) -> MatchKind {
+        match self {
+            Matcher::Contains(_) => MatchKind::Contains,
+            Matcher::StartsWith(_) => MatchKind::StartsWith,
+            Matcher::Regex(_) => MatchKind::Regex,
+        }
+    }
+
+    /// Kalıplar (normalize edilmiş hâlleriyle); düzenli ifadede tek öğe, ifadenin kendisi.
+    pub fn patterns(&self) -> Vec<&str> {
+        match self {
+            Matcher::Contains(patterns) | Matcher::StartsWith(patterns) => {
+                patterns.iter().map(String::as_str).collect()
+            }
+            Matcher::Regex(regex) => vec![regex.as_str()],
+        }
+    }
+
     /// Açıklamaya uyan İLK kalıp ve eşleşme türü; hiçbiri uymazsa `None`.
     pub fn find(&self, normalized_text: &str) -> Option<(MatchKind, &str)> {
         match self {
@@ -104,6 +123,37 @@ impl fmt::Display for RuleMatch<'_> {
             MatchKind::StartsWith => write!(f, "açıklama \"{}\" ile başlıyor", self.pattern),
             MatchKind::Regex => write!(f, "açıklama '{}' düzenli ifadesine uyuyor", self.pattern),
         }
+    }
+}
+
+/// Denenme sırasındaki bir kuralın eşleşmesi: kuralın sırası ve nedeni (`RuleSet::trace`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RankedMatch<'a> {
+    /// Kuralın denenme sırasındaki yeri, 0'dan başlar (`RuleSet::rules` dizisindeki konumu).
+    pub index: usize,
+    /// Eşleşmenin nedeni.
+    pub found: RuleMatch<'a>,
+}
+
+/// Bir açıklamanın BÜTÜN kurallara karşı denenmesi: kazanan ve "eşleşirdi, sırası gelmedi" diyenler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trace<'a> {
+    /// Kuralların gördüğü metin: açıklamanın normalize edilmiş hâli.
+    pub normalized: String,
+    /// Eşleşen bütün kurallar, denenme sırasıyla. İlki kazanır.
+    pub matches: Vec<RankedMatch<'a>>,
+}
+
+impl<'a> Trace<'a> {
+    /// Kategoriyi veren kural; hiçbiri eşleşmediyse `None`.
+    pub fn winner(&self) -> Option<&RankedMatch<'a>> {
+        self.matches.first()
+    }
+
+    /// Eşleşen ama sırası gelmediği için kategori veremeyen kurallar.
+    pub fn shadowed(&self) -> &[RankedMatch<'a>] {
+        // `get(1..)`: boş dizide `&self.matches[1..]` panik ederdi; `get` `None` verir.
+        self.matches.get(1..).unwrap_or_default()
     }
 }
 
@@ -198,16 +248,87 @@ impl RuleSet {
     /// ```
     pub fn explain(&self, description: &str) -> Option<RuleMatch<'_>> {
         let normalized = normalize(description);
+        self.matching(&normalized).next().map(|ranked| ranked.found)
+    }
 
-        self.rules.iter().find_map(|rule| {
-            rule.matcher
-                .find(&normalized)
-                .map(|(kind, pattern)| RuleMatch {
-                    category: &rule.category,
-                    kind,
-                    pattern,
-                })
-        })
+    // [OGREN] TEMBEL YİNELEYİCİ (lazy iterator) döndürmek: `impl Iterator<Item = ..>` "somut tipini
+    // söylemediğim bir yineleyici" demektir (`Enumerate<FilterMap<..>>` gibi uzun bir tip). Hiçbir
+    // kural, biri `next()` diyene kadar denenmez. Bu yüzden üç kullanım tek kaynaktan gelir:
+    //   - `explain` yalnızca `next()` der: ilk eşleşmeden sonra durur (eski `find_map` kadar ucuz).
+    //   - `trace` `collect()` der: bütün eşleşmeleri ister.
+    //   - `win_counts` her açıklama için `next()` der.
+    // Kazananı bulan kod ile "kim daha eşleşirdi" diyen kod ayrı döngüler olsaydı biri değişip
+    // diğeri unutulduğunda Kurallar ekranı yanlış kuralı "kazanan" gösterebilirdi.
+    // [OGREN] Dönen yineleyici HEM `self`'ten HEM `normalized`'dan ödünç alır (closure ikisini de
+    // kullanıyor). Edition 2024'te `impl Trait` dönüşü, imzadaki bütün ömürleri kendiliğinden
+    // yakalar; eski sürümlerde `+ '_` ya da `use<..>` yazmak gerekirdi. Öğeler (`RankedMatch<'r>`)
+    // ise yalnızca kurallardan ödünç alır: `explain` metni yerel bir `String` olarak tutabiliyor.
+    // [KIYAS] C#'taki `yield return` ile yazılmış bir `IEnumerable<T>` gibi: sorgu, sonuç
+    // istenene kadar çalışmaz. LINQ'teki `.First()` bizim `next()`'imiz.
+    /// Açıklamaya (normalize edilmiş) uyan kurallar, denenme sırasıyla; tembel.
+    fn matching<'r>(&'r self, normalized: &str) -> impl Iterator<Item = RankedMatch<'r>> {
+        self.rules
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, rule)| {
+                rule.matcher
+                    .find(normalized)
+                    .map(|(kind, pattern)| RankedMatch {
+                        index,
+                        found: RuleMatch {
+                            category: &rule.category,
+                            kind,
+                            pattern,
+                        },
+                    })
+            })
+    }
+
+    /// Açıklamayı BÜTÜN kurallara karşı dener: kazanan, sırası gelmeyenler ve normalize edilmiş metin.
+    ///
+    /// # Örnek
+    /// ```
+    /// use cuzdan_core::rules::RuleSet;
+    ///
+    /// let rules = RuleSet::from_toml_str(
+    ///     "[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n\
+    ///      [[kural]]\nkategori = \"Alışveriş\"\niceren = [\"migros\"]\n",
+    /// )
+    /// .unwrap();
+    /// let trace = rules.trace("MİGROS ANKARA");
+    /// assert_eq!(trace.normalized, "migros ankara");
+    /// assert_eq!(trace.winner().unwrap().found.category.name(), "Market");
+    /// assert_eq!(trace.shadowed()[0].found.category.name(), "Alışveriş");
+    /// ```
+    pub fn trace(&self, description: &str) -> Trace<'_> {
+        let normalized = normalize(description);
+        let matches = self.matching(&normalized).collect();
+        // `normalized` burada taşınabilir: onu ödünç alan yineleyici `collect` ile tükendi ve düştü.
+        Trace {
+            normalized,
+            matches,
+        }
+    }
+
+    /// Her kuralın kaç açıklamada KAZANDIĞI (kategoriyi verdiği), `rules()` sırasıyla.
+    ///
+    /// Sıfır, kuralın bu açıklamalarda hiç işe yaramadığını söyler: ya hiç eşleşmiyor ya da hep
+    /// önündeki bir kural kazanıyor.
+    pub fn win_counts<'d>(&self, descriptions: impl IntoIterator<Item = &'d str>) -> Vec<usize> {
+        let mut counts = vec![0; self.rules.len()];
+        for description in descriptions {
+            let normalized = normalize(description);
+            if let Some(winner) = self.matching(&normalized).next() {
+                // `index` `rules` dizisinden geliyor, `counts` da aynı uzunlukta: taşma yok.
+                counts[winner.index] += 1;
+            }
+        }
+        counts
+    }
+
+    /// Kurallar, denenme sırasıyla (öncelik büyükten küçüğe, eşitse dosyadaki sıra).
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
     }
 
     // [OGREN] `&mut [Transaction]`: dilimi DEĞİŞTİREBİLİR ödünç alırız (mutable borrow). Aynı
@@ -731,6 +852,90 @@ mod tests {
         let ids: Vec<u32> = plan.iter().map(|p| p.transaction.id).collect();
         assert_eq!(ids, [1], "kategorisi olan (3) ezilmez, eşleşmeyen (2) yok");
         assert_eq!(plan[0].category.name(), "Market");
+    }
+
+    #[test]
+    fn trace_shows_the_winner_and_the_rules_that_would_have_matched() {
+        let rules = RuleSet::from_toml_str(
+            r#"
+[[kural]]
+kategori = "Alışveriş"
+iceren = ["migros"]
+
+[[kural]]
+kategori = "Market"
+oncelik = 5
+baslar = ["migros"]
+
+[[kural]]
+kategori = "Fatura"
+iceren = ["iski"]
+"#,
+        )
+        .unwrap();
+
+        let trace = rules.trace("MİGROS ATAŞEHİR");
+        assert_eq!(trace.normalized, "migros atasehir");
+        let winner = trace.winner().unwrap();
+        assert_eq!(winner.index, 0, "öncelik 5 önce denenir");
+        assert_eq!(winner.found.category.name(), "Market");
+        assert_eq!(winner.found.kind, MatchKind::StartsWith);
+        let shadowed: Vec<&str> = trace
+            .shadowed()
+            .iter()
+            .map(|ranked| ranked.found.category.name())
+            .collect();
+        assert_eq!(shadowed, ["Alışveriş"]);
+
+        // Kazanan, `explain`'in verdiğiyle aynı (tek kaynak).
+        assert_eq!(Some(winner.found), rules.explain("MİGROS ATAŞEHİR"));
+
+        let nothing = rules.trace("KAFE");
+        assert!(nothing.winner().is_none());
+        assert!(nothing.shadowed().is_empty());
+    }
+
+    #[test]
+    fn win_counts_count_only_the_winning_rule() {
+        let rules = RuleSet::from_toml_str(
+            r#"
+[[kural]]
+kategori = "Market"
+iceren = ["migros", "a101"]
+
+[[kural]]
+kategori = "Alışveriş"
+iceren = ["migros"]
+
+[[kural]]
+kategori = "Ulaşım"
+iceren = ["taksi"]
+"#,
+        )
+        .unwrap();
+        let counts = rules.win_counts(["MİGROS", "A101", "MİGROS 2", "KAFE"]);
+        assert_eq!(counts, [3, 0, 0], "Alışveriş hep gölgede, Ulaşım hiç eşleşmedi");
+    }
+
+    #[test]
+    fn matchers_report_their_kind_and_patterns() {
+        let rules = RuleSet::from_toml_str(
+            "[[kural]]\nkategori = \"Market\"\niceren = [\"MİGROS\", \"a101\"]\n\
+             [[kural]]\nkategori = \"Fatura\"\nregex = \"^(iski|igdas) \"\n",
+        )
+        .unwrap();
+        let matchers: Vec<(MatchKind, Vec<&str>)> = rules
+            .rules()
+            .iter()
+            .map(|rule| (rule.matcher.kind(), rule.matcher.patterns()))
+            .collect();
+        assert_eq!(
+            matchers,
+            [
+                (MatchKind::Contains, vec!["migros", "a101"]),
+                (MatchKind::Regex, vec!["^(iski|igdas) "]),
+            ]
+        );
     }
 
     #[test]
