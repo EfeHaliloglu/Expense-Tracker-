@@ -61,6 +61,14 @@ pub trait TransactionRepository {
     /// `id`'li işlemin kategorisini kaldırır (işlem yeniden "kategorisiz" olur). İşlem bulunduysa
     /// `true`, böyle bir `id` yoksa `false` döner.
     fn clear_category(&mut self, id: u32) -> Result<bool, RepositoryError>;
+
+    // [TASARIM] Parmak izleri değil İŞLEMLER alınır: parmak izi deponun iç ayrıntısıdır ve
+    // `save_many` de işlem alıp parmak izini kendisi hesaplar. Böylece "kaydetsem ne olurdu?"
+    // sorusu, kaydın kendisiyle AYNI hesaptan cevaplanır (aynı ekstredeki tekrar sayacı dahil).
+    // Tek çağıran içe aktarma önizlemesidir (M17): "zaten kayıtlı" sayısı kaydetmeden bilinir.
+    /// Her işlem için, girdiyle aynı sırada: `save_many` bu işlemi ATLAR mıydı (parmak izi zaten
+    /// kayıtlı mı)? Depoyu değiştirmez.
+    fn already_saved(&self, transactions: &[Transaction]) -> Result<Vec<bool>, RepositoryError>;
 }
 
 // [OGREN] GENERİK FONKSİYON ve TRAIT SINIRI (trait bound): `R: TransactionRepository`
@@ -227,6 +235,13 @@ impl TransactionRepository for InMemoryRepository {
             .cloned()
             .collect();
         Ok(sorted_by_date_and_id(matching))
+    }
+
+    fn already_saved(&self, transactions: &[Transaction]) -> Result<Vec<bool>, RepositoryError> {
+        Ok(fingerprints(transactions)
+            .iter()
+            .map(|fingerprint| self.known_fingerprints.contains(fingerprint))
+            .collect())
     }
 }
 

@@ -348,6 +348,26 @@ impl TransactionRepository for SqliteRepository {
             &[],
         )
     }
+
+    // [TASARIM] Parmak izi başına bir sorgu: `fingerprint` sütunu `UNIQUE` olduğu için SQLite onun
+    // için kendiliğinden bir indeks tutar ve her sorgu bir indeks aramasıdır. Hazırlanmış ifade
+    // (`prepare_cached`) bir kez derlenir. Tek bir `WHERE fingerprint IN (…)` sorgusu da olurdu ama
+    // SQLite'ın parametre sınırına (varsayılan 32.766) takılmamak için parçalara bölmek gerekirdi;
+    // birkaç yüz satırlık bir ekstrede bu fark ölçülemez.
+    fn already_saved(&self, transactions: &[Transaction]) -> Result<Vec<bool>, RepositoryError> {
+        let mut exists = self
+            .connection
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM transactions WHERE fingerprint = ?1)")
+            .map_err(storage_error)?;
+        fingerprints(transactions)
+            .iter()
+            .map(|fingerprint| {
+                exists
+                    .query_row(params![fingerprint], |row| row.get::<_, bool>(0))
+                    .map_err(storage_error)
+            })
+            .collect()
+    }
 }
 
 impl RateStore for SqliteRepository {

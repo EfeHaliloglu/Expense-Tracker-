@@ -96,6 +96,27 @@ fn two_identical_legitimate_transactions_are_both_kept<R: TransactionRepository>
     assert_eq!(repo.find_all().unwrap().len(), 2);
 }
 
+fn already_saved_predicts_what_save_many_skips<R: TransactionRepository>(repo: &mut R) {
+    repo.save_many(&[nov(1, "A", -1), nov(3, "KAHVE", -5000)])
+        .unwrap();
+    // İkinci kahve aynı ekstrede ikinci tekrar (`|1`): kayıtlı değil. Önizleme bunu bilmeli.
+    let next = vec![
+        nov(1, "A", -1),
+        nov(2, "B", -2),
+        nov(3, "KAHVE", -5000),
+        nov(3, "KAHVE", -5000),
+    ];
+
+    let predicted = repo.already_saved(&next).unwrap();
+    assert_eq!(predicted, vec![true, false, true, false]);
+    // Soru depoyu değiştirmez.
+    assert_eq!(repo.find_all().unwrap().len(), 2);
+
+    let summary = repo.save_many(&next).unwrap();
+    let skipped = predicted.iter().filter(|saved| **saved).count();
+    assert_eq!((summary.inserted, summary.skipped), (4 - skipped, skipped));
+}
+
 fn overlapping_statements_only_add_the_new_part<R: TransactionRepository>(repo: &mut R) {
     repo.save_many(&[nov(1, "A", -1), nov(2, "B", -2)]).unwrap();
     let summary = repo.save_many(&[nov(2, "B", -2), nov(3, "C", -3)]).unwrap();
@@ -419,6 +440,10 @@ macro_rules! repository_contract_tests {
             #[test]
             fn two_identical_legitimate_transactions_are_both_kept() {
                 super::two_identical_legitimate_transactions_are_both_kept(&mut $make);
+            }
+            #[test]
+            fn already_saved_predicts_what_save_many_skips() {
+                super::already_saved_predicts_what_save_many_skips(&mut $make);
             }
             #[test]
             fn overlapping_statements_only_add_the_new_part() {
