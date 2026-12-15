@@ -390,6 +390,12 @@ flowchart LR
 |---|---|---|
 | `chart` | oranlar (`Fraction`), birikimli seri, çubuk ve gösterge oranları | hayır |
 | `plot` | `canvas::Program` uygulamaları, grafik önbelleği | evet |
+| `icon` | uygulama ikonu: SVG tutamacı ve pencere ikonu (resvg ile piksele çevirme) | evet |
 
 - `State` hâlâ saf ve karşılaştırılabilir; önbellek `App`'te.
 - Çekirdeğe eklenen tek şey `Category::is_other`.
+
+### Görünen ad
+
+Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam
+değişkenleri, veri yolları) değişmedi. Gerekçe: ADR 0021.

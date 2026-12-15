@@ -4,7 +4,7 @@
 - Aşama: M12
 
 ## Bağlam
-Cüzdan'a TUI (M08) ve HTTP API'den (M09) sonra üçüncü bir arayüz, bir masaüstü uygulaması
+Walleteria'ya TUI (M08) ve HTTP API'den (M09) sonra üçüncü bir arayüz, bir masaüstü uygulaması
 ekliyoruz. Seçeceğimiz teknoloji üç şeyi aynı anda karşılamalı:
 
 1. **Öğrenme hedefi:** Proje Rust öğrenmek için var. Arayüz kodunun büyük kısmı başka bir dilde

@@ -165,3 +165,6 @@
 | ömür parametreli yapı | struct with a lifetime (`Foo<'a>`) | Başka bir veriden ödünç alan alan taşıyan yapı; o veriden uzun yaşayamaz | M14 |
 | doğrudan etiketleme | direct labeling | Açıklama kutusu yerine değeri ya da adı çizginin/çubuğun yanına yazmak | M14 |
 | sarmalı aritmetik | wrapping arithmetic (`wrapping_add`) | Taşınca başa saran işlem; Rust'ta `+` debug derlemede taşınca panik eder | M14 |
+| gölgeleme | shadowing | Aynı adı taşıyan yeni bir tanımın eskisini o kapsamda görünmez kılması; `let x` tekrarı da, glob'u ezen yerel tanım da böyledir | M14 |
+| glob içe aktarma | glob import (`use a::*`) | Bir modülün bütün açık öğelerini içeri almak; aynı adlı yerel tanım her zaman önceliklidir | M14 |
+| önceden çarpılmış alfa | premultiplied alpha | Renk kanallarının saydamlıkla çarpılmış saklanması; düz RGBA'ya `demultiply` ile dönülür | M14 |

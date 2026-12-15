@@ -12,6 +12,9 @@ görünen davranışla artar.
 - Ay sürerken Gider kutusu geçen ayın aynı dönemiyle kıyaslanıyor ("1–15 Kasım: … · ↑ %12,0").
 - İşlemsiz ay için ayrı ekran ve "Önceki aya geç" düğmesi; ilk yükleme sırasında ekran iskeleti.
 
+- Uygulamanın adı artık **Walleteria** (pencere, kenar çubuğu, TUI başlığı, CLI yardımı); komut
+  adı `cuzdan` değişmedi. Yeni uygulama ikonu: pencere, görev çubuğu ve kenar çubuğu.
+
 ### Düzeltildi
 - Gelirsiz ayda Net kutusu "Gider geliri aştı" yerine "Bu ay gelir yok" yazıyor.
 

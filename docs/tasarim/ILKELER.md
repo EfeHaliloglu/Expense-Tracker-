@@ -1,6 +1,6 @@
 # Tasarım ilkeleri: "Defter"
 
-Cüzdan'ın masaüstü arayüzü (M13–M18) bu belgeye göre yapılır. Renk ve ölçüler `TOKENLAR.md`
+Walleteria'nın masaüstü arayüzü (M13–M18) bu belgeye göre yapılır. Renk ve ölçüler `TOKENLAR.md`
 dosyasında, ekranların tek tek tarifi `EKRANLAR.md` dosyasında. Onaylı görsel prototip:
 <https://claude.ai/artifact/VJvt7DCbJfQKv88NGwBun9> (yalnızca depo sahibine açık).
 

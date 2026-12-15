@@ -107,3 +107,11 @@ Banka açıklamaları (`MİGROS ATAŞEHİR`) Mono ile yazılır: makine metnidir
 - Pencere en az 1024 × 700, tasarım boyutu 1280 × 800.
 - Kenar çubuğu 216 px sabit; içerik geri kalanı doldurur.
 - Üst çubuk 56 px: ekran adı, ay seçici, arama/komut, birincil eylem.
+
+## Uygulama ikonu
+
+Dosya: `crates/cuzdan-gui/assets/icon/walleteria.svg` (64×64 birim). Vurgu mavisi (`vurgu`) yuvarlatılmış
+kare zemin (köşe 14) üstünde kâğıt rengi (`zemin`) bir cüzdan. Gövdede üç defter cetveli ("muhasebe
+defteri" dili, ILKELER.md), sağda mürekkep (`murekkep`) renkli kopça. Arkadan yarı saydam bir kart görünür.
+Küçük boyutta (16 px) cetveller ve kopça okunur kalır; kart yalnızca büyük boyutta fark edilir.
+Kenar çubuğunda 20 px, pencere ikonu olarak 256 px'e çevrilerek kullanılır (`icon` modülü).

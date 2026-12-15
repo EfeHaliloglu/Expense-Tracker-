@@ -88,6 +88,22 @@ Onları aynı biçimde not ediyorum:
   uygulamanın penceresi çizdirildi. Görüntüler yalnızca sentetik veritabanıyla alındı; gerçek
   `data/` hiç açılmadı.
 
+### Ek: ad ve ikon (M14 sonrası)
+Aşama bittikten sonra uygulamaya **Walleteria** adı ve bir ikon verildi
+([ADR 0021](../kararlar/0021-gorunen-ad-ve-kod-adi.md)). Okuma: `icon.rs` (`rasterize` içindeki
+önceden çarpılmış alfa yorumu), `app.rs` (`APP_NAME`, `window_icon` başarısız olursa ikonsuz açılış).
+
+- **`` `?` couldn't convert the error to `IconError` `` (E0277).** `IconError`'da
+  `Window(#[from] window::icon::Error)` vardı ve derleyici "`From<iced::window::icon::Error>`
+  uygulanmış, ama `From<iced_core::window::icon::Error>` yok" dedi. Aynı adla iki tip!
+  → `iced::window::icon` modülü çekirdeğin her şeyini glob ile alıyor
+  (`pub use iced_core::window::icon::*`) ama kendi `Error` enum'unu da tanımlıyor. Yerel tanım glob'dan
+  gelen adı **gölgeliyor**. `from_rgba` ise çekirdekteki `Error`'ü döndürüyor. → `.map_err(window::icon::Error::from)`
+  ile önce iced'in sarmalayıcısına çevirdim (o, çekirdekteki hatadan `From` sağlıyor), sonra `?`.
+  → **Ders:** Hata mesajı aynı görünen iki adı TAM yollarıyla (`iced_core::...` / `iced::...`)
+  yazıyorsa ad çakışmasından şüphelen. Glob içe aktarma ile yerel tanım çakışınca yerel tanım kazanır,
+  derleyici uyarmaz.
+
 ## 5. İleri okuma
 - iced 0.14 `canvas` modülü: `Program`, `Cache`, `Frame`, `Path`, `Stroke`, `LineDash`:
   <https://docs.rs/iced/0.14/iced/widget/canvas/index.html>
