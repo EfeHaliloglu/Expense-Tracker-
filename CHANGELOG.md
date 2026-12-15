@@ -4,6 +4,17 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M14
+
+### Eklendi
+- Özet ekranında grafikler: bu ay / geçen ay birikimli harcama çizgisi, kategori çubukları, "ayın
+  geçen kısmı" çizgili bütçe göstergeleri ve en büyük beş harcama tablosu.
+- Ay sürerken Gider kutusu geçen ayın aynı dönemiyle kıyaslanıyor ("1–15 Kasım: … · ↑ %12,0").
+- İşlemsiz ay için ayrı ekran ve "Önceki aya geç" düğmesi; ilk yükleme sırasında ekran iskeleti.
+
+### Düzeltildi
+- Gelirsiz ayda Net kutusu "Gider geliri aştı" yerine "Bu ay gelir yok" yazıyor.
+
 ## [Yayımlanmadı] — M13
 
 ### Eklendi

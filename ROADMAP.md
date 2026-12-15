@@ -26,7 +26,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 
 - [x] M12 — Arayüz tasarımı ve prototip
 - [x] M13 — Masaüstü iskeleti (`cuzdan-gui`)
-- [ ] M14 — Özet ekranı ve grafikler
+- [x] M14 — Özet ekranı ve grafikler
 - [ ] M15 — İşlemler tablosu
 - [ ] M16 — Kategorisiz kutusu ve kurallar
 - [ ] M17 — İçe aktarma akışı ve arka plan görevleri
@@ -704,3 +704,8 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - M11: `cargo-dist` ile GitHub Release sayfası, kurulum betiği ve imzalı ikililer; CI'da benchmark karşılaştırması (regresyon uyarısı)
 - M11: diske yazan SQLite ölçümü (fsync dahil); `Category`'yi `Arc<str>` yapıp işlem başına kopyayı kaldırmak (ölçüyle haklı çıkarsa); biçim algılamada yalnızca başlık baytlarını çözmek
 - M11: ilk çalıştırmada `config/` örneklerini OS klasörüne kopyalayan `cuzdan kur-ayar`/`init` komutu
+- GUI (M18 cila): en küçük pencerede özet şeridindeki büyük tutarların `₺` işareti ve Gider kıyas satırı alt satıra kayıp kırpılıyor (M14 ekran denemesi); yazı boyunu genişliğe göre küçültmek ya da şeridi iki satıra dizmek
+- GUI: Türkçe ek uyumu: "Gelirin %77,6'i" gibi yüzde/yıl sonrası ekler sayının okunuşuna göre değişir (`'sı`, `'i`, `'ü`); ek üreten küçük bir yardımcı ya da eksiz cümleler
+- GUI: grafikte fare ile gezinince günün birikimli tutarını göstermek (`canvas::Program::update` ve `type State`, ADR 0020)
+- GUI: kategori rengini kullanıcının seçmesi (Ayarlar ya da `kurallar.toml`'da `renk` alanı); şu an tanınmayan adlar adın hash'inden renk alıyor
+- GUI: görsel regresyon testi (iced'in `iced_test` simülatörü ya da ekran görüntüsü karşılaştırma) — M14 grafikleri elle denetlendi
