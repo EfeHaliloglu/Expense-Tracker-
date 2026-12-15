@@ -370,6 +370,10 @@ impl State {
     fn refresh_selection(&mut self) {
         let rows = self.visible_rows();
         self.table.selected = table::keep_selection(&rows, self.table.selected);
+        // Seçim kalktıysa panel de kapanır: yoksa sonraki `j` paneli kendiliğinden açardı.
+        if self.table.selected.is_none() {
+            self.table.detail_open = false;
+        }
     }
 
     /// `j`/`k`: seçimi bir satır kaydırır, gerekirse tabloyu da.
@@ -610,6 +614,9 @@ mod tests {
 
         state.update(Message::SearchChanged("kafe".into()));
         assert_eq!(state.table.selected, None, "süzgeç dışında kaldı");
+        assert!(!state.table.detail_open, "seçim kalkınca panel de kapanır");
+        state.update(Message::SelectNext);
+        assert!(!state.table.detail_open, "j paneli kendiliğinden açmaz");
     }
 
     #[test]

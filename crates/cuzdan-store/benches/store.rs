@@ -1,4 +1,4 @@
-//! Ölçüm: 100.000 işlemi SQLite'a yazma ve aylık okuma süresi.
+//! Ölçüm: 100.000 işlemi SQLite'a yazma, aylık okuma ve hepsini okuma süresi.
 //!
 //! Çalıştırma: `cargo bench -p cuzdan-store`.
 
@@ -45,6 +45,10 @@ fn benches(c: &mut Criterion) {
     let month = YearMonth::new(2026, 6).unwrap();
     group.bench_function("oku_ay", |b| {
         b.iter(|| black_box(repo.find_by_month(month).unwrap()))
+    });
+    // Masaüstü arayüzü her yüklemede `find_all` okuyor (gui `data::load`); M15'te ölçüldü.
+    group.bench_function("oku_hepsi_100k", |b| {
+        b.iter(|| black_box(repo.find_all().unwrap()))
     });
     group.finish();
 }

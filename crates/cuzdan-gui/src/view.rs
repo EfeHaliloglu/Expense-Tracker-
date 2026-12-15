@@ -945,6 +945,10 @@ const DATE_WIDTH: f32 = 72.0;
 const CATEGORY_WIDTH: f32 = 150.0;
 const AMOUNT_WIDTH: f32 = 120.0;
 const DETAIL_WIDTH: f32 = 340.0;
+/// Satırların sağında kaydırma çubuğuna bırakılan boşluk. iced'in çubuğu içeriğin ÜSTÜNDE
+/// yüzer; boşluk bırakmazsak Tutar sütununun kuruşları çubuğun altında kalır. Başlık da aynı
+/// boşluğu bırakır ki sütunlar hizalı kalsın.
+const SCROLLBAR_GUTTER: f32 = 14.0;
 
 /// İşlemler ekranı: araç satırı, süzgeç düğmeleri, tablo ve (açıksa) ayrıntı paneli.
 fn transactions<'a>(
@@ -978,9 +982,12 @@ fn transactions<'a>(
             .width(120)
             .style(theme::input(palette, state.table.min_amount_invalid())),
         Space::new().width(Length::Fill),
-        text(format!("{count} işlem"))
-            .size(size::SMALL)
-            .color(palette.secondary),
+        text(format!(
+            "{} işlem",
+            group_thousands(u64::try_from(count).unwrap_or(u64::MAX))
+        ))
+        .size(size::SMALL)
+        .color(palette.secondary),
         rich_text([
             span(total_text.main).color(palette.ink),
             span(total_text.cents).color(palette.tertiary),
@@ -1113,7 +1120,12 @@ fn transaction_table<'a>(
             ),
         ]
         .spacing(space::M)
-        .padding(Padding::from([space::S, space::S])),
+        .padding(Padding {
+            top: space::S,
+            right: space::S + SCROLLBAR_GUTTER,
+            bottom: space::S,
+            left: space::S,
+        }),
         hline(palette.ink),
     ];
 
@@ -1159,7 +1171,9 @@ fn transaction_table<'a>(
         let is_selected = state.table.selected == Some(transaction.id);
         body = body.push(table_row(transaction, is_selected, palette));
     }
-    body = body.push(Space::new().height(below));
+    body = body
+        .push(Space::new().height(below))
+        .padding(Padding::ZERO.right(SCROLLBAR_GUTTER));
 
     let scroll = scrollable(body)
         .id(TABLE_ID)
@@ -1255,10 +1269,10 @@ fn detail<'a>(
     };
     let label = |content: &'static str| text(content).size(size::SMALL).color(palette.secondary);
 
-    let category = transaction
-        .category
-        .as_ref()
-        .map_or("Kategorisiz", |category| category.name());
+    let (category, category_color) = match &transaction.category {
+        Some(category) => (category.name(), palette.ink),
+        None => ("Kategorisiz", palette.warning),
+    };
 
     let mut panel = column![
         row![
@@ -1293,7 +1307,7 @@ fn detail<'a>(
         text(category)
             .font(theme::SANS_MEDIUM)
             .size(size::BODY)
-            .color(palette.ink),
+            .color(category_color),
         label("Neden bu kategori?"),
         text(reason_text(transaction, rules))
             .size(size::BODY)
