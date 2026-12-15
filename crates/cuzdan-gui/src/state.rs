@@ -325,6 +325,8 @@ pub struct State {
     pub history: VecDeque<HistoryEntry>,
     /// Arka planda bir yazma (kayıt ya da geri alma) sürüyor mu? Sürerken yenisi başlamaz.
     pub writing: bool,
+    /// Geri alınmakta olan adımın etiketi (sonuç gelince bildirimde gösterilir).
+    pub undoing: Option<String>,
     /// Gösterilen bildirim.
     pub notice: Option<Notice>,
 }
@@ -341,6 +343,7 @@ impl State {
             inbox: InboxState::default(),
             history: VecDeque::new(),
             writing: false,
+            undoing: None,
             notice: None,
         };
         (state, Effect::Load(None))
@@ -416,6 +419,9 @@ impl State {
                 };
                 // Başka bir ay geldi: eski seçim bu ayda yoksa kalkar.
                 self.refresh_selection();
+                if let Some(snapshot) = snapshot_of(&self.data) {
+                    inbox::pin_options(&mut self.inbox, &snapshot.inbox, &self.rules);
+                }
                 Effect::None
             }
             Message::Loaded(Err(error)) => {
@@ -501,8 +507,9 @@ impl State {
                 }
                 let ids: Vec<u32> = reverted.step.assigned_ids().collect();
                 inbox::record_undone(&mut self.inbox, &ids);
+                let label = self.undoing.take().unwrap_or_default();
                 self.notice = Some(Notice {
-                    text: "Son adım geri alındı.".to_string(),
+                    text: format!("Geri alındı: {label}"),
                     error: false,
                     undoable: !self.history.is_empty(),
                 });
@@ -510,6 +517,7 @@ impl State {
             }
             Message::Undone(Err(error)) => {
                 self.writing = false;
+                self.undoing = None;
                 // [TASARIM] Başarısız geri almanın adımı geçmişe DÖNMEZ: hata çoğunlukla kalıcıdır
                 // (kural dosyası elle değiştirilmiş) ve tekrar denemek aynı hatayı verir. ADR 0023.
                 self.notice = Some(Notice {
@@ -600,6 +608,7 @@ impl State {
         match self.history.pop_back() {
             Some(entry) => {
                 self.writing = true;
+                self.undoing = Some(entry.label);
                 Effect::Undo(entry.step)
             }
             None => {
@@ -1181,6 +1190,9 @@ mod tests {
         state.update(Message::Undone(Ok(Reverted { step, rules: None })));
         assert!(!state.writing);
         assert!(state.inbox.done.is_empty());
+        let notice = state.notice.as_ref().unwrap();
+        assert!(notice.text.starts_with("Geri alındı: “TAKSİ 34” → Market"));
+        assert!(!notice.undoable, "geçmiş boş");
         let current = inbox::current(&state.snapshot().unwrap().inbox, &state.inbox);
         assert_eq!(current.map(|t| t.id), Some(2));
     }

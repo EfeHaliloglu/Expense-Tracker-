@@ -238,8 +238,9 @@ fn category_buttons<'a>(
 ) -> Element<'a, Message> {
     let chosen = state.choice.as_ref().map(|choice| &choice.category);
     let mut buttons = row![].spacing(space::S);
-    for (index, category) in inbox::options(data, rules).into_iter().enumerate() {
-        let active = chosen == Some(category);
+    let options = inbox::options(data, rules, state);
+    for (index, category) in options.iter().enumerate() {
+        let active = chosen == Some(*category);
         buttons = buttons.push(
             button(
                 row![
@@ -262,7 +263,7 @@ fn category_buttons<'a>(
     }
     // Seçilen kategori listede yoksa (yeni kategori) o da etkin olarak gösterilir.
     if let Some(category) = chosen
-        && !inbox::options(data, rules).contains(&category)
+        && !options.contains(&category)
     {
         buttons = buttons.push(
             button(text(category.name()).size(size::BODY))

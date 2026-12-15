@@ -139,6 +139,12 @@ pub struct InboxState {
     pub settled: Vec<u32>,
     /// Bu oturumda sınıflandırılanlar, sırasıyla.
     pub done: Vec<Done>,
+    /// Düğme sırası, ilk yüklemede sabitlenir (`pin_options`).
+    // [TASARIM] Sıra kullanıma göre (en çok kullanılan önce) belirleniyor; her kayıttan sonra
+    // yeniden hesaplansaydı numaralar kayardı (ekran denemesinde Ulaşım `6`'dan `4`'e geçti).
+    // Kullanıcı `6`'ya basmayı öğrenmişken altındaki kategorinin değişmesi tam da hızlı
+    // sınıflandırmayı bozan şey. Sıra oturum başında sabitlenir; yeni kategoriler sona eklenir.
+    pub pinned: Vec<Category>,
 }
 
 /// Kutuya gelen mesajlar (`state::Message::Inbox` içinde taşınır).
@@ -204,14 +210,18 @@ pub fn current<'a>(data: &'a InboxData, state: &InboxState) -> Option<&'a Transa
     queue(data, state).first().copied()
 }
 
-/// Kategori düğmeleri: önce en çok kullanılanlar, sonra kurallarda geçip henüz kullanılmamışlar;
-/// en fazla `MAX_OPTIONS`. "Diğer" önerilmez: kategorisizlik onun için zaten var.
-pub fn options<'a>(data: &'a InboxData, rules: &'a RuleSet) -> Vec<&'a Category> {
+/// Kategori düğmeleri: önce sabitlenmiş sıra, sonra en çok kullanılanlar, sonra kurallarda geçip
+/// henüz kullanılmamışlar; en fazla `MAX_OPTIONS`. "Diğer" önerilmez: kategorisizlik onun için var.
+pub fn options<'a>(
+    data: &'a InboxData,
+    rules: &'a RuleSet,
+    state: &'a InboxState,
+) -> Vec<&'a Category> {
     let mut options: Vec<&Category> = Vec::new();
-    let candidates = data
-        .usage
+    let candidates = state
+        .pinned
         .iter()
-        .map(|(category, _)| category)
+        .chain(data.usage.iter().map(|(category, _)| category))
         .chain(rules.categories());
     for category in candidates {
         if options.len() == MAX_OPTIONS {
@@ -222,6 +232,19 @@ pub fn options<'a>(data: &'a InboxData, rules: &'a RuleSet) -> Vec<&'a Category>
         }
     }
     options
+}
+
+/// Düğme sırasını sabitler (yalnızca ilk kez; sonraki yüklemelerde sıra korunur).
+pub fn pin_options(state: &mut InboxState, data: &InboxData, rules: &RuleSet) {
+    if !state.pinned.is_empty() {
+        return;
+    }
+    // Boş bir durumla hesaplanıyor: `options(.., state)` `state`'i ödünç alırken `state.pinned`'e
+    // yazamayız. Geçici `InboxState::default()` satır sonunda düşer.
+    state.pinned = options(data, rules, &InboxState::default())
+        .into_iter()
+        .cloned()
+        .collect();
 }
 
 /// Önizlemedeki bir satır: kategorisiz bir işlem ve kaydedince alacağı kategori.
@@ -370,7 +393,7 @@ pub fn update(
     rules: &RuleSet,
 ) -> Outcome {
     match message {
-        InboxMessage::ChooseOption(index) => match options(data, rules).get(index) {
+        InboxMessage::ChooseOption(index) => match options(data, rules, state).get(index) {
             // `**category`: `get` → `Option<&&Category>`; `choose` sahip olunan bir kategori ister.
             Some(category) => choose((**category).clone(), state, data),
             None => Outcome::Nothing,
@@ -581,8 +604,40 @@ mod tests {
             .unwrap()
             .into_rule(),
         );
-        let names: Vec<&str> = options(&data, &set).iter().map(|c| c.name()).collect();
+        // [OGREN] Boş durum `let` ile bağlanıyor. `options(.., &InboxState::default())` doğrudan
+        // yazıldığında E0716 çıktı ("temporary value dropped while borrowed"): geçici değer
+        // ifadenin sonunda (`;`) düşer, ama `names` onun içinden ödünç alınmış `&str`'ler tutuyor.
+        // `pin_options`'ta aynı kalıp sorunsuz: orada `.cloned()` ile kopya aynı ifadede alınıyor.
+        let empty = InboxState::default();
+        let names: Vec<&str> = options(&data, &set, &empty)
+            .iter()
+            .map(|c| c.name())
+            .collect();
         assert_eq!(names, ["Market", "Faturalar", "Ulaşım"]);
+    }
+
+    #[test]
+    fn pinned_options_keep_their_numbers_when_usage_changes() {
+        let mut state = InboxState::default();
+        pin_options(&mut state, &data(), &rules());
+        // Faturalar artık daha çok kullanılıyor olsun.
+        let busier = InboxData::build(&[
+            tx(1, 1, "A", Some("Faturalar")),
+            tx(2, 2, "B", Some("Faturalar")),
+            tx(3, 3, "C", Some("Faturalar")),
+            tx(4, 4, "D", Some("Evcil")),
+        ]);
+        pin_options(&mut state, &busier, &rules());
+        let rules = rules();
+        let names: Vec<&str> = options(&busier, &rules, &state)
+            .iter()
+            .map(|c| c.name())
+            .collect();
+        assert_eq!(
+            names,
+            ["Market", "Faturalar", "Ulaşım", "Evcil"],
+            "yeni kategori sonda"
+        );
     }
 
     #[test]
