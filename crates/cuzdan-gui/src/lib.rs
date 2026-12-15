@@ -6,6 +6,7 @@
 //! `docs/tasarim/`, teknoloji kararı: ADR 0018, veritabanı erişimi: ADR 0019.
 
 mod app;
+pub mod chart;
 pub mod data;
 pub mod format;
 pub mod state;
