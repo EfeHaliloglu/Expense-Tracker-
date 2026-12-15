@@ -16,7 +16,7 @@ use cuzdan_core::transaction::Transaction;
 
 use crate::data::{Loaded, Snapshot};
 use crate::edit::{Classification, Step};
-use crate::inbox::{self, InboxMessage, InboxState, Outcome};
+use crate::inbox::{self, Choice, InboxMessage, InboxState, Outcome, RulePreview};
 use crate::table::{self, CategoryFilter, SortColumn, TableQuery, Viewport};
 
 /// Kenar çubuğundaki ekranlar, kısayol sırasıyla (`1`–`7`).
@@ -303,6 +303,47 @@ impl TableState {
     }
 }
 
+/// Kural önizlemesi ve hangi girdilerden hesaplandığı.
+// [OGREN] ÖNBELLEĞE ALMA (memoization): pahalı bir hesabın sonucunu, girdileriyle birlikte saklayıp
+// girdiler değişmedikçe yeniden kullanmak. Elm mimarisinde `view` her çizimde çağrılır (her fare
+// hareketi bir çizim); önizleme orada hesaplansaydı 100.000 işlemde kare başına ~40 ms giderdi.
+// Burada `update`'in sonunda girdiler karşılaştırılır, yalnızca değiştiyse yeniden hesaplanır.
+// [KIYAS] React'teki `useMemo(() => preview(...), [snapshot, rules, current, choice])`. Oradaki
+// bağımlılık dizisinin karşılığı `PreviewInputs`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CachedPreview {
+    /// Önizlemenin kendisi: görünüm bunu çizer, kayıt bunu gönderir.
+    pub preview: RulePreview,
+    inputs: PreviewInputs,
+}
+
+/// Önizlemenin bağlı olduğu her şey. Biri değişince önizleme eskir.
+#[derive(Debug, Clone, PartialEq)]
+struct PreviewInputs {
+    snapshot: Arc<Snapshot>,
+    rules: Rules,
+    current: u32,
+    choice: Choice,
+    // [DIKKAT] Kümenin kendisi değil BOYUTU: tek bir mesaj `settled`'a ya yalnızca ekler
+    // (`record_saved`) ya da yalnızca çıkarır (`record_undone`), ve önizleme her mesajdan sonra
+    // karşılaştırılır. Yani içerik değiştiyse boyut da değişmiştir; 30.000 öğelik bir kümeyi her
+    // mesajda kopyalayıp karşılaştırmaya gerek yok.
+    settled: usize,
+}
+
+impl PreviewInputs {
+    /// Aynı girdiler mi? Anlık görüntü içeriğiyle değil KİMLİĞİYLE (`Arc::ptr_eq`) karşılaştırılır:
+    /// yeni yüklenen her veri yeni bir `Arc`'tır ve 100.000 işlemi tek tek karşılaştırmak, önbelleğin
+    /// kurtardığı süreyi geri harcamak olurdu. Kurallar da öyle (`Rules`'un `PartialEq`'i).
+    fn same_as(&self, other: &PreviewInputs) -> bool {
+        Arc::ptr_eq(&self.snapshot, &other.snapshot)
+            && self.rules == other.rules
+            && self.current == other.current
+            && self.choice == other.choice
+            && self.settled == other.settled
+    }
+}
+
 /// Uygulamanın bütün durumu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -329,6 +370,8 @@ pub struct State {
     pub undoing: Option<String>,
     /// Gösterilen bildirim.
     pub notice: Option<Notice>,
+    /// Kategorisiz ekranının kural önizlemesi (kural kapalıysa ya da seçim yoksa `None`).
+    pub preview: Option<CachedPreview>,
 }
 
 impl State {
@@ -345,6 +388,7 @@ impl State {
             writing: false,
             undoing: None,
             notice: None,
+            preview: None,
         };
         (state, Effect::Load(None))
     }
@@ -394,6 +438,15 @@ impl State {
     // (aynı anda tek `&mut`) derleme zamanında garanti eder.
     /// Bir mesajı işler, durumu günceller ve gereken yan etkiyi döndürür.
     pub fn update(&mut self, message: Message) -> Effect {
+        let effect = self.handle(message);
+        // [TASARIM] Önizleme her mesajdan SONRA, tek bir yerde tazelenir. Hangi mesajların onu
+        // eskittiğini (kategori seçimi, kalıp, kayıt, geri alma, yeni veri, atlama…) tek tek
+        // listelemek unutulmaya açık bir liste olurdu; girdileri karşılaştırmak ise ucuz.
+        self.refresh_preview();
+        effect
+    }
+
+    fn handle(&mut self, message: Message) -> Effect {
         match message {
             Message::Navigate(screen) => {
                 self.screen = screen;
@@ -550,10 +603,19 @@ impl State {
             Outcome::Nothing => Effect::None,
             Outcome::FocusNewCategory => Effect::Focus(FocusTarget::NewCategory),
             Outcome::FocusPattern => Effect::Focus(FocusTarget::Pattern),
-            Outcome::Save(classification) => {
-                self.writing = true;
-                self.notice = None;
-                Effect::Classify(classification)
+            // [DIKKAT] Saklanan önizleme burada TAZE: bir önceki mesajdan sonra `refresh_preview`
+            // çalıştı ve `Save` mesajı girdilerin hiçbirini değiştirmedi. Kayıt, kullanıcının o an
+            // ekranda gördüğü önizlemenin kendisini gönderir.
+            Outcome::SaveRequested => {
+                let shown = self.preview.as_ref().map(|cached| &cached.preview);
+                match inbox::classification(&snapshot.inbox, &self.inbox, shown) {
+                    Some(classification) => {
+                        self.writing = true;
+                        self.notice = None;
+                        Effect::Classify(classification)
+                    }
+                    None => Effect::None,
+                }
             }
         }
     }
@@ -620,6 +682,39 @@ impl State {
                 Effect::None
             }
         }
+    }
+
+    /// Kategorisiz ekranındaysak ve önizlemenin girdilerinden biri değiştiyse onu yeniden hesaplar.
+    fn refresh_preview(&mut self) {
+        if self.screen != Screen::Uncategorized {
+            // Başka ekrandayken hesaplamaya gerek yok; geri dönüldüğünde girdiler karşılaştırılır.
+            return;
+        }
+        let Data::Ready { snapshot, .. } = &self.data else {
+            self.preview = None;
+            return;
+        };
+        let current = inbox::current(&snapshot.inbox, &self.inbox);
+        let choice = self.inbox.choice.as_ref().filter(|choice| choice.add_rule);
+        let (Some(current), Some(choice)) = (current, choice) else {
+            self.preview = None;
+            return;
+        };
+
+        let inputs = PreviewInputs {
+            snapshot: Arc::clone(snapshot),
+            rules: self.rules.clone(),
+            current: current.id,
+            choice: choice.clone(),
+            settled: self.inbox.settled.len(),
+        };
+        if let Some(cached) = &self.preview
+            && cached.inputs.same_as(&inputs)
+        {
+            return;
+        }
+        let preview = inbox::preview(&snapshot.inbox, &self.inbox, &self.rules, current, choice);
+        self.preview = Some(CachedPreview { preview, inputs });
     }
 
     /// Gösterilen ayı yeniden yükle (yazmadan sonra).
@@ -1195,6 +1290,46 @@ mod tests {
         assert!(!notice.undoable, "geçmiş boş");
         let current = inbox::current(&state.snapshot().unwrap().inbox, &state.inbox);
         assert_eq!(current.map(|t| t.id), Some(2));
+    }
+
+    fn shown_assignments(state: &State) -> &[crate::edit::Assignment] {
+        match state.preview.as_ref().map(|cached| &cached.preview) {
+            Some(RulePreview::Ready { assignments, .. }) => assignments,
+            other => panic!("geçerli önizleme bekleniyordu: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_preview_is_computed_once_and_reused_until_an_input_changes() {
+        let mut state = on_inbox();
+        assert!(state.preview.is_none(), "seçim yokken önizleme yok");
+
+        state.update(Message::Digit(1));
+        let first = shown_assignments(&state).as_ptr();
+        assert_eq!(shown_assignments(&state).len(), 1, "TAKSİ DURAĞI");
+
+        // İlgisiz bir mesaj: aynı önizleme (aynı bellek), yeniden hesaplanmadı.
+        state.update(Message::DismissNotice);
+        assert_eq!(shown_assignments(&state).as_ptr(), first);
+
+        // Kalıp değişti: yeniden hesaplandı.
+        state.update(Message::Inbox(InboxMessage::PatternChanged("durag".into())));
+        assert_eq!(shown_assignments(&state).len(), 1);
+        state.update(Message::Inbox(InboxMessage::PatternChanged("yok".into())));
+        assert!(shown_assignments(&state).is_empty());
+
+        // Kural kapatıldı: önizleme yok.
+        state.update(Message::Inbox(InboxMessage::ToggleRule));
+        assert!(state.preview.is_none());
+    }
+
+    #[test]
+    fn saving_sends_the_preview_on_screen() {
+        let mut state = on_inbox();
+        state.update(Message::Digit(1));
+        let shown = shown_assignments(&state).to_vec();
+        let classification = save(&mut state);
+        assert_eq!(classification.rule.unwrap().assignments, shown);
     }
 
     #[test]

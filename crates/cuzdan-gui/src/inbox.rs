@@ -1,10 +1,13 @@
 //! Kategorisiz kutusunun saf mantığı: sıra, kategori seçenekleri, kural taslağı ve canlı önizleme.
 //!
 //! iced yok, depo yok. Kutunun verisi (`InboxData`) yüklemede bir kez kurulur; kullanıcının
-//! seçimleri `InboxState`'te durur; önizleme ikisinden HER SEFERİNDE türetilir (`preview`).
-//! Kaydetme, önizlemenin aynısını `edit::Classification` olarak arka plana yollar (ADR 0023).
+//! seçimleri `InboxState`'te durur; önizleme ikisinden türetilir (`preview`) ve `state` onu
+//! girdiler değişince bir kez hesaplayıp saklar. Kaydetme, ekranda gösterilen önizlemenin KENDİSİNİ
+//! `edit::Classification` olarak arka plana yollar (ADR 0023).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+
+use chrono::NaiveDate;
 
 use cuzdan_core::category::Category;
 use cuzdan_core::error::RuleError;
@@ -136,7 +139,12 @@ pub struct InboxState {
     /// "Şimdilik atla" denenler, atlanma sırasıyla (sıranın sonuna geçerler).
     pub skipped: Vec<u32>,
     /// Kaydedilmiş ama veri henüz yeniden yüklenmemiş işlemler: sırada gösterilmez.
-    pub settled: Vec<u32>,
+    // [OGREN] `HashSet`, `Vec` değil: sıra ve önizleme her bekleyen işlem için "kaydedildi mi?"
+    // diye sorar. Bir kural 30.000 işlem yakaladığında `Vec::contains` (doğrusal arama) bu soruyu
+    // 30.000 × 30.000 kez karşılaştırmaya çevirir; `HashSet::contains` ortalama sabit sürelidir.
+    // Sıra gerekmediği için küme doğru tip. (`skipped` ise `Vec`: orada SIRA anlamlı ve küçük.)
+    // [KIYAS] C#'taki `HashSet<int>`, JS'teki `Set` ile aynı.
+    pub settled: HashSet<u32>,
     /// Bu oturumda sınıflandırılanlar, sırasıyla.
     pub done: Vec<Done>,
     /// Düğme sırası, ilk yüklemede sabitlenir (`pin_options`).
@@ -181,8 +189,8 @@ pub enum Outcome {
     FocusNewCategory,
     /// Kalıp kutusuna odaklan.
     FocusPattern,
-    /// Bu sınıflandırmayı kaydet.
-    Save(Classification),
+    /// Kaydetme istendi. İsteği `state` kurar, çünkü saklanan önizleme orada (`classification`).
+    SaveRequested,
 }
 
 // --- Türetilen değerler --------------------------------------------------------------------------------
@@ -247,31 +255,36 @@ pub fn pin_options(state: &mut InboxState, data: &InboxData, rules: &RuleSet) {
         .collect();
 }
 
-/// Önizlemedeki bir satır: kategorisiz bir işlem ve kaydedince alacağı kategori.
+/// Önizlemede adıyla gösterilen satır (ilk `PREVIEW_EXAMPLES` tanesi).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Upcoming<'a> {
-    /// İşlem.
-    pub transaction: &'a Transaction,
-    /// Alacağı kategori.
-    // [OGREN] Burada `&'a Category` OLAMAZ: kategori, fonksiyonun içinde kurulan aday kural
-    // kümesinden (`candidate`) gelir ve o küme fonksiyon bitince düşer. Referans döndürmek E0515
-    // ("returns a value referencing data owned by the current function") verir. İşlem referansı
-    // ise sorun değil: o `data`'dan gelir (`RuleSet::plan`'ın ayrı `'t` ömrü sayesinde).
-    // Kopya ucuz (kısa bir `String`) ve önizleme satırı sayısı kadar.
+pub struct Example {
+    /// İşlemin tarihi.
+    pub date: NaiveDate,
+    /// İşlemin açıklaması.
+    pub description: String,
+    /// Kaydedince alacağı kategori.
     pub category: Category,
 }
 
 /// Kural panelinin önizlemesi.
+// [TASARIM] Önizleme işlemleri ÖDÜNÇ almıyor (`&Transaction` yok), sahip olduğu veriyi tutuyor:
+// `state` onu saklıyor (memoization) ve saklanan bir değer, ödünç aldığı anlık görüntüden ayrı
+// yaşayamaz. İlk sürümde `RulePreview<'a>` işlem referansları tutuyordu ve her çizimde yeniden
+// hesaplanıyordu; 100.000 işlemde bu kare başına ~40 ms demekti (ölçüm: benches/inbox.rs, ADR 0023).
+// Bütün eşleşenlerden yalnızca kimlik + kategori (`Assignment`), ilk beşinden de gösterilecek
+// metin kopyalanır.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RulePreview<'a> {
+pub enum RulePreview {
     /// Taslak geçersiz: kullanıcıya gösterilecek neden (kaydet düğmesi kapalı).
     Invalid(String),
     /// Taslak geçerli.
     Ready {
         /// Dosyaya eklenecek blok.
         toml: String,
-        /// Kaydedince kategori alacak DİĞER kategorisiz işlemler.
-        upcoming: Vec<Upcoming<'a>>,
+        /// Kaydedince kategori alacak DİĞER kategorisiz işlemlerin TAMAMI. Kayıt bunu gönderir.
+        assignments: Vec<Assignment>,
+        /// Bunların ilk `PREVIEW_EXAMPLES` tanesi, gösterilmek üzere.
+        examples: Vec<Example>,
         /// Kalıba uyan ama başka kategoride olan işlem sayısı (kural onları değiştirmez).
         conflicts: usize,
         /// Kalıp şu anki işlemin kendisine uyuyor mu?
@@ -284,13 +297,13 @@ pub enum RulePreview<'a> {
 // listede yalnızca yeni kuralın yakaladıkları değil, eski kuralların ARTIK yakaladığı kategorisizler
 // (kural sonradan eklenmişse) de görünür: kaydedince onlar da değişecek, kullanıcı bunu bilmeli.
 /// Seçimin kural taslağından önizleme.
-pub fn preview<'a>(
-    data: &'a InboxData,
+pub fn preview(
+    data: &InboxData,
     state: &InboxState,
     rules: &RuleSet,
     current: &Transaction,
     choice: &Choice,
-) -> RulePreview<'a> {
+) -> RulePreview {
     let draft = RuleDraft {
         category: choice.category.clone(),
         kind: choice.kind,
@@ -312,21 +325,34 @@ pub fn preview<'a>(
 
     let toml = new_rule.toml().to_string();
     let candidate = rules.with_rule(new_rule.into_rule());
-    let upcoming = candidate
-        .plan(&data.pending)
-        .into_iter()
-        .filter(|planned| {
-            planned.transaction.id != current.id && !state.settled.contains(&planned.transaction.id)
-        })
-        .map(|planned| Upcoming {
-            transaction: planned.transaction,
+    let mut assignments = Vec::new();
+    let mut examples = Vec::new();
+    for planned in candidate.plan(&data.pending) {
+        let transaction = planned.transaction;
+        if transaction.id == current.id || state.settled.contains(&transaction.id) {
+            continue;
+        }
+        // [OGREN] `planned.category` bir `&Category`, ama `&'a Category` döndüremeyiz: kategori
+        // fonksiyonun içinde kurulan aday kümeden (`candidate`) gelir ve küme fonksiyon bitince
+        // düşer. Referans döndürmek E0515 ("returns a value referencing data owned by the current
+        // function") verir. Bu yüzden kopyalanır (kısa bir `String`).
+        if examples.len() < PREVIEW_EXAMPLES {
+            examples.push(Example {
+                date: transaction.date,
+                description: transaction.description.clone(),
+                category: planned.category.clone(),
+            });
+        }
+        assignments.push(Assignment {
+            id: transaction.id,
             category: planned.category.clone(),
-        })
-        .collect();
+        });
+    }
 
     RulePreview::Ready {
         toml,
-        upcoming,
+        assignments,
+        examples,
         conflicts,
         matches_current,
     }
@@ -341,31 +367,42 @@ fn draft_error(error: &RuleError) -> String {
     }
 }
 
-/// Seçimden kaydedilecek istek; kaydedilemiyorsa (seçim yok, taslak geçersiz) `None`.
+/// Kaydedilebilir mi? Kategori seçilmiş olmalı; kural açıksa önizleme geçerli olmalı.
+///
+/// Görünümün "Kaydet" düğmesi her çizimde bunu sorar; bu yüzden ucuz olmalı (önizleme hesaplamaz).
+pub fn can_save(state: &InboxState, shown: Option<&RulePreview>) -> bool {
+    match &state.choice {
+        None => false,
+        Some(choice) if !choice.add_rule => true,
+        Some(_) => matches!(shown, Some(RulePreview::Ready { .. })),
+    }
+}
+
+/// Seçimden ve EKRANDA GÖSTERİLEN önizlemeden (`shown`) kaydedilecek istek; kaydedilemiyorsa
+/// (seçim yok, taslak geçersiz) `None`.
 pub fn classification(
     data: &InboxData,
     state: &InboxState,
-    rules: &RuleSet,
+    shown: Option<&RulePreview>,
 ) -> Option<Classification> {
+    if !can_save(state, shown) {
+        return None;
+    }
     let current = current(data, state)?;
     let choice = state.choice.as_ref()?;
 
-    let rule = if choice.add_rule {
-        match preview(data, state, rules, current, choice) {
-            RulePreview::Ready { toml, upcoming, .. } => Some(RuleAddition {
-                toml,
-                assignments: upcoming
-                    .into_iter()
-                    .map(|upcoming| Assignment {
-                        id: upcoming.transaction.id,
-                        category: upcoming.category,
-                    })
-                    .collect(),
-            }),
-            RulePreview::Invalid(_) => return None,
-        }
-    } else {
-        None
+    let rule = match shown {
+        // [OGREN] `toml.clone()` ve `assignments.clone()`: önizleme `state`'te kalmaya devam eder
+        // (kayıt sürerken ekranda görünür), istek ise arka plan iş parçacığına TAŞINACAK sahip
+        // olunan veri ister. İkisinin de yaşaması gerektiği için kopya doğru çözüm; kayıt başına
+        // bir kez olur.
+        Some(RulePreview::Ready {
+            toml, assignments, ..
+        }) if choice.add_rule => Some(RuleAddition {
+            toml: toml.clone(),
+            assignments: assignments.clone(),
+        }),
+        _ => None,
     };
 
     Some(Classification {
@@ -440,10 +477,7 @@ pub fn update(
             }
             Outcome::Nothing
         }
-        InboxMessage::Save => match classification(data, state, rules) {
-            Some(classification) => Outcome::Save(classification),
-            None => Outcome::Nothing,
-        },
+        InboxMessage::Save => Outcome::SaveRequested,
         InboxMessage::Skip => {
             if let Some(transaction) = current(data, state) {
                 let id = transaction.id;
@@ -495,7 +529,7 @@ pub fn record_saved(
         .find(|t| t.id == id)
         .map(|t| t.description.clone())
         .unwrap_or_default();
-    state.settled.push(id);
+    state.settled.insert(id);
     if let Some(rule) = &classification.rule {
         state.settled.extend(rule.assignments.iter().map(|a| a.id));
     }
@@ -652,6 +686,18 @@ mod tests {
         assert!(choice.add_rule);
     }
 
+    /// `state`'in yaptığı gibi: gösterilen önizlemeyi hesaplar ve kayıt isteğini ondan kurar.
+    fn save(data: &InboxData, state: &InboxState) -> Option<Classification> {
+        let shown = shown_preview(data, state);
+        classification(data, state, shown.as_ref())
+    }
+
+    fn shown_preview(data: &InboxData, state: &InboxState) -> Option<RulePreview> {
+        let current = current(data, state)?;
+        let choice = state.choice.as_ref().filter(|choice| choice.add_rule)?;
+        Some(preview(data, state, &rules(), current, choice))
+    }
+
     fn choose_ulasim(state: &mut InboxState, data: &InboxData) {
         update(state, InboxMessage::StartNewCategory, data, &rules());
         update(
@@ -672,7 +718,8 @@ mod tests {
         let choice = state.choice.clone().unwrap();
 
         let RulePreview::Ready {
-            upcoming,
+            assignments,
+            examples,
             conflicts,
             matches_current,
             toml,
@@ -680,11 +727,9 @@ mod tests {
         else {
             panic!("taslak geçerli olmalı");
         };
-        assert_eq!(upcoming.len(), 1);
-        assert_eq!(
-            upcoming[0].transaction.id, 1,
-            "TAKSİ DURAĞI; şu anki (5) hariç"
-        );
+        assert_eq!(assignments.len(), 1);
+        assert_eq!(assignments[0].id, 1, "TAKSİ DURAĞI; şu anki (5) hariç");
+        assert_eq!(examples[0].description, "TAKSİ DURAĞI");
         assert_eq!(conflicts, 1, "TAKSİ YOLCULUK FAİZİ Faturalar'da");
         assert!(matches_current);
         assert!(toml.contains("kategori = \"Ulaşım\""));
@@ -714,15 +759,12 @@ mod tests {
             preview(&data, &state, &rules(), current, &choice),
             RulePreview::Invalid(reason) if reason.starts_with("Düzenli ifade geçersiz")
         ));
-        assert_eq!(
-            update(&mut state, InboxMessage::Save, &data, &rules()),
-            Outcome::Nothing
-        );
+        assert!(!can_save(&state, shown_preview(&data, &state).as_ref()));
+        assert!(save(&data, &state).is_none());
 
         // Kural kapatılınca yalnızca işlemin kendisi kaydedilebilir.
         update(&mut state, InboxMessage::ToggleRule, &data, &rules());
-        let Outcome::Save(classification) = update(&mut state, InboxMessage::Save, &data, &rules())
-        else {
+        let Some(classification) = save(&data, &state) else {
             panic!("kural kapalıyken kaydedilebilmeli");
         };
         assert!(classification.rule.is_none());
@@ -735,15 +777,14 @@ mod tests {
         choose_ulasim(&mut state, &data);
         let current = current(&data, &state).unwrap();
         let choice = state.choice.clone().unwrap();
-        let RulePreview::Ready { upcoming, .. } =
+        let RulePreview::Ready { assignments, .. } =
             preview(&data, &state, &rules(), current, &choice)
         else {
             panic!("geçerli");
         };
-        let shown: Vec<u32> = upcoming.iter().map(|u| u.transaction.id).collect();
+        let shown: Vec<u32> = assignments.iter().map(|a| a.id).collect();
 
-        let Outcome::Save(classification) = update(&mut state, InboxMessage::Save, &data, &rules())
-        else {
+        let Some(classification) = save(&data, &state) else {
             panic!("kaydedilebilmeli");
         };
         assert_eq!(classification.assignment.id, 5);
@@ -793,8 +834,7 @@ mod tests {
         let data = data();
         let mut state = InboxState::default();
         choose_ulasim(&mut state, &data);
-        let Outcome::Save(classification) = update(&mut state, InboxMessage::Save, &data, &rules())
-        else {
+        let Some(classification) = save(&data, &state) else {
             panic!("kaydedilebilmeli");
         };
         record_saved(&mut state, &data, &classification, Some(1));

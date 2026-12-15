@@ -19,9 +19,7 @@ use cuzdan_core::rules::{MatchKind, RuleSet};
 use cuzdan_core::transaction::Transaction;
 
 use crate::format::{self, Sign};
-use crate::inbox::{
-    self, Choice, InboxData, InboxMessage, InboxState, PREVIEW_EXAMPLES, RulePreview,
-};
+use crate::inbox::{self, Choice, InboxData, InboxMessage, InboxState, RulePreview};
 use crate::state::{Message, Screen};
 use crate::theme::{self, Palette, size, space};
 
@@ -35,17 +33,18 @@ const QUEUE_WIDTH: f32 = 280.0;
 /// Soldaki listede adıyla gösterilen en fazla bekleyen işlem (gerisi "… ve N işlem daha").
 const QUEUE_LIMIT: usize = 60;
 
-/// Kategorisiz ekranı.
+/// Kategorisiz ekranı. `shown`, `state`'in sakladığı önizleme: burada HESAPLANMAZ, yalnızca çizilir.
 pub fn screen<'a>(
     data: &'a InboxData,
     state: &'a InboxState,
     rules: &'a RuleSet,
+    shown: Option<&'a RulePreview>,
     writing: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
     let queue = inbox::queue(data, state);
     let center: Element<'a, Message> = match queue.first() {
-        Some(current) => classify(data, state, rules, current, writing, palette),
+        Some(current) => classify(data, state, rules, shown, current, writing, palette),
         None => all_done(state, palette),
     };
 
@@ -165,6 +164,7 @@ fn classify<'a>(
     data: &'a InboxData,
     state: &'a InboxState,
     rules: &'a RuleSet,
+    shown: Option<&'a RulePreview>,
     current: &'a Transaction,
     writing: bool,
     palette: Palette,
@@ -198,10 +198,10 @@ fn classify<'a>(
         content = content.push(new_category_box(text_value, palette));
     }
     if let Some(choice) = &state.choice {
-        content = content.push(rule_panel(data, state, rules, current, choice, palette));
+        content = content.push(rule_panel(choice, shown, palette));
     }
 
-    let can_save = !writing && inbox::classification(data, state, rules).is_some();
+    let can_save = !writing && inbox::can_save(state, shown);
     let save_label = if writing {
         "Kaydediliyor…"
     } else {
@@ -315,11 +315,8 @@ fn new_category_box<'a>(value: &'a str, palette: Palette) -> Element<'a, Message
 
 /// Kural paneli: kural ekle düğmesi, eşleşme türü, kalıp, canlı önizleme ve TOML bloğu.
 fn rule_panel<'a>(
-    data: &'a InboxData,
-    state: &'a InboxState,
-    rules: &'a RuleSet,
-    current: &'a Transaction,
     choice: &'a Choice,
+    shown: Option<&'a RulePreview>,
     palette: Palette,
 ) -> Element<'a, Message> {
     let toggle = checkbox(choice.add_rule)
@@ -342,8 +339,7 @@ fn rule_panel<'a>(
         return framed(panel, palette);
     }
 
-    let preview = inbox::preview(data, state, rules, current, choice);
-    let invalid = matches!(preview, RulePreview::Invalid(_));
+    let invalid = matches!(shown, Some(RulePreview::Invalid(_)));
 
     let kind_chip = |label: &'static str, kind: MatchKind| {
         button(text(label).size(size::SMALL).font(theme::SANS_MEDIUM))
@@ -377,28 +373,35 @@ fn rule_panel<'a>(
         );
     }
 
-    match preview {
-        RulePreview::Invalid(reason) => {
-            panel = panel.push(text(reason).size(size::SMALL).color(palette.danger));
+    match shown {
+        // Kural açıkken `state` önizlemeyi her zaman hesaplar; `None` yalnızca veri yokken olur.
+        None => {}
+        Some(RulePreview::Invalid(reason)) => {
+            panel = panel.push(
+                text(reason.as_str())
+                    .size(size::SMALL)
+                    .color(palette.danger),
+            );
         }
-        RulePreview::Ready {
+        Some(RulePreview::Ready {
             toml,
-            upcoming,
+            assignments,
+            examples,
             conflicts,
             matches_current,
-        } => {
+        }) => {
             if !matches_current {
                 panel = panel.push(warning(
                     "Bu kalıp şu anki işlemin kendisine uymuyor. İşlem yine de seçtiğin kategoriye kaydedilir.".to_string(),
                     palette,
                 ));
             }
-            let headline = if upcoming.is_empty() {
+            let headline = if assignments.is_empty() {
                 "Bu kural başka kategorisiz işlem yakalamıyor.".to_string()
             } else {
                 format!(
                     "Kaydedince {} kategorisiz işlem daha kategori alacak:",
-                    upcoming.len()
+                    assignments.len()
                 )
             };
             panel = panel.push(
@@ -407,40 +410,37 @@ fn rule_panel<'a>(
                     .size(size::BODY)
                     .color(palette.ink),
             );
-            let mut examples = column![].spacing(2);
-            for item in upcoming.iter().take(PREVIEW_EXAMPLES) {
-                examples = examples.push(
+            let mut lines = column![].spacing(2);
+            for example in examples {
+                lines = lines.push(
                     row![
-                        text(format::short_date(item.transaction.date))
+                        text(format::short_date(example.date))
                             .font(theme::MONO)
                             .size(size::SMALL)
                             .color(palette.tertiary)
                             .width(56),
-                        text(item.transaction.description.as_str())
+                        text(example.description.as_str())
                             .font(theme::MONO)
                             .size(size::SMALL)
                             .color(palette.ink)
                             .width(Length::Fill),
-                        text(format!("→ {}", item.category))
+                        text(format!("→ {}", example.category))
                             .size(size::SMALL)
                             .color(palette.secondary),
                     ]
                     .spacing(space::S),
                 );
             }
-            if let Some(rest) = upcoming
-                .len()
-                .checked_sub(PREVIEW_EXAMPLES)
-                .filter(|r| *r > 0)
-            {
-                examples = examples.push(
+            let rest = assignments.len().saturating_sub(examples.len());
+            if rest > 0 {
+                lines = lines.push(
                     text(format!("… ve {rest} işlem daha"))
                         .size(size::SMALL)
                         .color(palette.tertiary),
                 );
             }
-            panel = panel.push(examples);
-            if conflicts > 0 {
+            panel = panel.push(lines);
+            if *conflicts > 0 {
                 panel = panel.push(warning(
                     format!(
                         "{conflicts} işlem bu kalıba uyuyor ama başka bir kategoride; kural onları değiştirmez (elle atanmış kategori korunur)."
@@ -454,7 +454,7 @@ fn rule_panel<'a>(
                         .size(size::LABEL)
                         .color(palette.tertiary),
                     container(
-                        text(toml)
+                        text(toml.as_str())
                             .font(theme::MONO)
                             .size(size::SMALL)
                             .color(palette.ink)

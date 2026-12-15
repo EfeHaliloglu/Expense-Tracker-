@@ -363,6 +363,7 @@ fn body<'a>(state: &'a State, caches: &'a Caches, palette: Palette) -> Element<'
             &snapshot.inbox,
             &state.inbox,
             &state.rules,
+            state.preview.as_ref().map(|cached| &cached.preview),
             state.writing,
             palette,
         )),
