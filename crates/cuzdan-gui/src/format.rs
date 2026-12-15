@@ -103,7 +103,8 @@ pub fn month_title(month: YearMonth) -> String {
     format!("{} {}", month_name(month), month.year())
 }
 
-fn month_name(month: YearMonth) -> &'static str {
+/// Ayın Türkçe adı: "Aralık".
+pub fn month_name(month: YearMonth) -> &'static str {
     // `YearMonth` yalnızca geçerli aylarla (1–12) kurulabildiği için dizin her zaman sınırda.
     // Yine de `get` + yedek ad kullanıyoruz: dizinle erişim (`[i]`) sınır dışında panik eder.
     usize::try_from(month.month())
@@ -111,6 +112,22 @@ fn month_name(month: YearMonth) -> &'static str {
         .and_then(|number| MONTH_NAMES.get(number.wrapping_sub(1)))
         .copied()
         .unwrap_or("?")
+}
+
+/// Bir ayın ilk `day` gününü yazar: "1–15 Kasım". Ay daha kısaysa son günde durur
+/// (31 Mart'ın karşılığı "1–28 Şubat").
+pub fn period(month: YearMonth, day: u32) -> String {
+    let last = day.clamp(1, month.days_in_month());
+    format!("1–{last} {}", month_name(month))
+}
+
+/// Kısa tarih: "12 Ara". Tablo satırlarında yıl ve tam ay adı yer kaplar; ay zaten üstte seçili.
+pub fn short_date(date: NaiveDate) -> String {
+    // [DIKKAT] `&name[..3]` BAYT dilimidir, karakter değil: "Şubat"ın ilk karakteri `Ş` iki
+    // bayttır ve `[..3]` "Şu"nun ortasından keserek panik ederdi (UTF-8 sınırı). Karakter
+    // saymak için `chars().take(3)` kullanılır.
+    let short: String = month_name(YearMonth::of(date)).chars().take(3).collect();
+    format!("{} {short}", date.day())
 }
 
 /// Ay seçicinin altındaki küçük satır: ay sürüyorsa "1–15 Aralık · ay sürüyor", bittiyse
@@ -185,6 +202,21 @@ mod tests {
     fn month_title_is_turkish() {
         assert_eq!(month_title(month("2026-12")), "Aralık 2026");
         assert_eq!(month_title(month("2026-02")), "Şubat 2026");
+    }
+
+    #[test]
+    fn period_stops_at_the_end_of_a_short_month() {
+        assert_eq!(period(month("2026-11"), 15), "1–15 Kasım");
+        assert_eq!(period(month("2026-02"), 31), "1–28 Şubat");
+        assert_eq!(period(month("2026-02"), 0), "1–1 Şubat");
+    }
+
+    #[test]
+    fn short_date_counts_characters_not_bytes() {
+        let date = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        assert_eq!(short_date(date(12, 12)), "12 Ara");
+        assert_eq!(short_date(date(2, 3)), "3 Şub");
+        assert_eq!(short_date(date(8, 30)), "30 Ağu");
     }
 
     #[test]
