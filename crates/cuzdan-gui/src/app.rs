@@ -17,7 +17,14 @@ use thiserror::Error;
 use crate::data::{self, Loaded};
 use crate::plot::Caches;
 use crate::state::{Effect, Message, Screen, State};
-use crate::{theme, view};
+use crate::{icon, theme, view};
+
+/// Uygulamanın kullanıcıya görünen adı (pencere başlığı, kenar çubuğu).
+///
+/// [TASARIM] Görünen ad ile kod adı ayrı: crate'ler, `cuzdan` komutu, ortam değişkenleri ve
+/// veritabanı dosyası eski adıyla kalır, yalnızca kullanıcının gördüğü ad "Walleteria"dır.
+/// Gerekçe: ADR 0021.
+pub const APP_NAME: &str = "Walleteria";
 
 /// Masaüstü uygulamasının yapılandırması (`cuzdan-cli` doldurur).
 #[derive(Debug, Clone)]
@@ -195,14 +202,25 @@ where
     // onları VERMEZ, `Arc::clone` ile birer kopya verir; böylece closure tekrar çağrılabilir.
     let boot = move || App::boot(Arc::clone(&repo), Arc::clone(&config));
 
+    // İkon süs: hazırlanamazsa (bozuk SVG) uygulama ikonsuz açılır, çalışmaya devam eder. Hata
+    // günlüğe yazılır; testler (`icon::tests`) bunun gerçekte olmadığını zaten denetliyor.
+    let window_icon = match icon::window_icon() {
+        Ok(window_icon) => Some(window_icon),
+        Err(error) => {
+            tracing::warn!(%error, "pencere ikonu hazırlanamadı");
+            None
+        }
+    };
+
     let mut application = iced::application(boot, App::update, App::view)
-        .title("Cüzdan")
+        .title(APP_NAME)
         .subscription(subscription)
         .theme(Theme::Light)
         .default_font(theme::SANS)
         .window(window::Settings {
             size: Size::new(1280.0, 800.0),
             min_size: Some(Size::new(1024.0, 700.0)),
+            icon: window_icon,
             ..window::Settings::default()
         });
     for font in theme::FONT_FILES {

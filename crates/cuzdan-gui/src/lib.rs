@@ -1,4 +1,4 @@
-//! Cüzdan masaüstü arayüzü (iced).
+//! Walleteria masaüstü arayüzü (iced).
 //!
 //! Mimarideki yeri: `cuzdan-tui` ile aynı katmanda, çekirdeğe yalnızca port'lar üzerinden bağlanan
 //! bir adaptör. Elm mimarisi dört modüle bölünmüştür: `state` (durum + saf `update`), `view`
@@ -9,6 +9,7 @@ mod app;
 pub mod chart;
 pub mod data;
 pub mod format;
+mod icon;
 mod plot;
 pub mod state;
 pub mod theme;

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Walleteria ikonu. Renkler docs/tasarim/TOKENLAR.md: vurgu #24507A, zemin #F6F4EF, murekkep #1D1C1A. -->
+  <!-- Zemin: vurgu mavisi, yuvarlatilmis kare. -->
+  <rect width="64" height="64" rx="14" fill="#24507A"/>
+  <!-- Cuzdanin arkasindan gorunen kart. -->
+  <rect x="15" y="12" width="30" height="13" rx="3" fill="#F6F4EF" fill-opacity="0.55"/>
+  <!-- Cuzdanin govdesi: kagit. -->
+  <rect x="10" y="20" width="44" height="32" rx="6" fill="#F6F4EF"/>
+  <!-- Defter cetvelleri: uygulamanin "muhasebe defteri" dili (ILKELER.md). -->
+  <path d="M17 29.5h13M17 36h9M17 42.5h13" stroke="#24507A" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  <!-- Kopca dili ve dugmesi: murekkep. -->
+  <path d="M54 29H41a7 7 0 0 0 0 14h13z" fill="#1D1C1A"/>
+  <circle cx="41.5" cy="36" r="2.6" fill="#F6F4EF"/>
+</svg>

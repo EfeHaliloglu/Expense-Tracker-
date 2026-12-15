@@ -16,9 +16,11 @@ use cuzdan_core::money::{Money, group_thousands};
 use cuzdan_core::percent::Percent;
 use cuzdan_core::report::MonthlyReport;
 
+use crate::app::APP_NAME;
 use crate::chart::{self, Fraction};
 use crate::data::Snapshot;
 use crate::format::{self, AmountText, Sign};
+use crate::icon;
 use crate::plot::{Bar, Caches, Gauge, SpendingLine};
 use crate::state::{Data, Message, Screen, State};
 use crate::theme::{self, Palette, size, space};
@@ -65,6 +67,12 @@ pub fn view<'a>(
 // hesaplanan bir `const`'a benzer.
 static ICONS: LazyLock<[svg::Handle; 7]> = LazyLock::new(|| Screen::ALL.map(icon_handle));
 
+/// Kenar çubuğundaki logo (uygulama ikonu). Ayrıştırma bir kez yapılsın diye `ICONS` gibi saklanır.
+// [OGREN] `svg::Handle`'ı `clone` etmek ucuzdur: içinde SVG baytlarını tutan paylaşılan bir
+// işaretçi (`Arc`) ve bir kimlik var; kopyalanan yalnızca işaretçi. iced aynı kimliği görünce
+// ayrıştırılmış görüntüyü yeniden kullanır.
+static LOGO: LazyLock<svg::Handle> = LazyLock::new(icon::handle);
+
 /// Ekranın ikonu: 16×16, 1,5 px çizgili. Yollar prototipteki ikonlarla aynı.
 fn icon_handle(screen: Screen) -> svg::Handle {
     let path = match screen {
@@ -94,8 +102,9 @@ fn sidebar<'a>(
     let uncategorized = snapshot.map_or(0, |s| s.all_uncategorized);
 
     let wordmark = row![
-        text("cüzdan")
-            .font(theme::MONO_MEDIUM)
+        svg(LOGO.clone()).width(20).height(20),
+        text(APP_NAME)
+            .font(theme::SANS_SEMIBOLD)
             .size(16)
             .color(palette.ink),
         // [OGREN] `env!` derleme zamanında bir ortam değişkenini okur. Cargo her crate için
@@ -106,7 +115,7 @@ fn sidebar<'a>(
             .color(palette.tertiary),
     ]
     .spacing(space::S)
-    .align_y(Alignment::End)
+    .align_y(Alignment::Center)
     .padding(Padding::from([0.0, 10.0]));
 
     let group = |title: &'static str, screens: &[Screen]| {
@@ -930,7 +939,7 @@ fn first_run<'a>(palette: Palette) -> Element<'a, Message> {
             .size(size::TITLE_XL)
             .color(palette.ink),
         text(
-            "Cüzdan banka ekstreni okur, harcamaları senin kurallarınla sınıflar ve ay bitmeden \
+            "Walleteria banka ekstreni okur, harcamaları senin kurallarınla sınıflar ve ay bitmeden \
              nereye gittiğini gösterir. Veriler yalnızca bu bilgisayarda durur."
         )
         .size(size::EMPHASIS)
