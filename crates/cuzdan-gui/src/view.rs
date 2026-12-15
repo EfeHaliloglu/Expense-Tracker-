@@ -944,7 +944,7 @@ pub const TABLE_ID: &str = "islemler-tablo";
 const DATE_WIDTH: f32 = 72.0;
 const CATEGORY_WIDTH: f32 = 150.0;
 const AMOUNT_WIDTH: f32 = 120.0;
-const DETAIL_WIDTH: f32 = 340.0;
+const DETAIL_WIDTH: f32 = 300.0;
 /// Satırların sağında kaydırma çubuğuna bırakılan boşluk. iced'in çubuğu içeriğin ÜSTÜNDE
 /// yüzer; boşluk bırakmazsak Tutar sütununun kuruşları çubuğun altında kalır. Başlık da aynı
 /// boşluğu bırakır ki sütunlar hizalı kalsın.
@@ -1016,9 +1016,16 @@ fn transactions<'a>(
         .table
         .selected
         .and_then(|id| snapshot.table.transactions().iter().find(|t| t.id == id));
-    let table_view = transaction_table(state, snapshot, &rows, palette);
-    let main: Element<'a, Message> = match selected {
-        Some(transaction) if state.table.detail_open => row![
+    let detail_shown = selected.filter(|_| state.table.detail_open);
+    // [TASARIM] Panel açıkken Kategori sütunu gizlenir: kategori panelde zaten büyük yazılı ve
+    // en küçük pencerede (1024 px) o sütun yerinde kalırsa Açıklama'ya hiç yer kalmıyordu
+    // (ekran denemesinde görüldü). Açıklama, tablonun asıl sütunudur.
+    let columns = Columns {
+        category: detail_shown.is_none(),
+    };
+    let table_view = transaction_table(state, snapshot, &rows, columns, palette);
+    let main: Element<'a, Message> = match detail_shown {
+        Some(transaction) => row![
             table_view,
             vline(palette.rule),
             detail(transaction, rules, palette)
@@ -1065,11 +1072,18 @@ fn category_chips<'a>(
     chips.wrap().vertical_spacing(space::S).into()
 }
 
+/// Hangi isteğe bağlı sütunlar gösteriliyor (başlık ve satırlar aynı değeri kullanır).
+#[derive(Debug, Clone, Copy)]
+struct Columns {
+    category: bool,
+}
+
 /// Tablo: sabit başlık + yalnızca görünen satırları üreten kaydırma alanı.
 fn transaction_table<'a>(
     state: &'a State,
     snapshot: &Snapshot,
     rows: &[&'a Transaction],
+    columns: Columns,
     palette: Palette,
 ) -> Element<'a, Message> {
     let sort = state.table.query.sort;
@@ -1097,30 +1111,31 @@ fn transaction_table<'a>(
             None => Element::from(container(label).width(width)),
         }
     };
+    let mut header_row = row![
+        header_cell(
+            "Tarih",
+            Some(SortColumn::Date),
+            Length::Fixed(DATE_WIDTH),
+            Alignment::Start
+        ),
+        header_cell("Açıklama", None, Length::Fill, Alignment::Start),
+    ];
+    if columns.category {
+        header_row = header_row.push(header_cell(
+            "Kategori",
+            None,
+            Length::Fixed(CATEGORY_WIDTH),
+            Alignment::Start,
+        ));
+    }
+    header_row = header_row.push(header_cell(
+        "Tutar",
+        Some(SortColumn::Amount),
+        Length::Fixed(AMOUNT_WIDTH),
+        Alignment::End,
+    ));
     let header = column![
-        row![
-            header_cell(
-                "Tarih",
-                Some(SortColumn::Date),
-                Length::Fixed(DATE_WIDTH),
-                Alignment::Start
-            ),
-            header_cell("Açıklama", None, Length::Fill, Alignment::Start),
-            header_cell(
-                "Kategori",
-                None,
-                Length::Fixed(CATEGORY_WIDTH),
-                Alignment::Start
-            ),
-            header_cell(
-                "Tutar",
-                Some(SortColumn::Amount),
-                Length::Fixed(AMOUNT_WIDTH),
-                Alignment::End
-            ),
-        ]
-        .spacing(space::M)
-        .padding(Padding {
+        header_row.spacing(space::M).padding(Padding {
             top: space::S,
             right: space::S + SCROLLBAR_GUTTER,
             bottom: space::S,
@@ -1169,7 +1184,7 @@ fn transaction_table<'a>(
     // `get(range)`: aralık dışındaysa panik yerine `None`; `unwrap_or_default` boş dilim verir.
     for transaction in rows.get(window).unwrap_or_default() {
         let is_selected = state.table.selected == Some(transaction.id);
-        body = body.push(table_row(transaction, is_selected, palette));
+        body = body.push(table_row(transaction, is_selected, columns, palette));
     }
     body = body
         .push(Space::new().height(below))
@@ -1195,6 +1210,7 @@ fn transaction_table<'a>(
 fn table_row<'a>(
     transaction: &'a Transaction,
     selected: bool,
+    columns: Columns,
     palette: Palette,
 ) -> Element<'a, Message> {
     let amount = format::amount(transaction.amount, Sign::NegativeOnly, false);
@@ -1215,7 +1231,7 @@ fn table_row<'a>(
             .into(),
     };
 
-    let cells = row![
+    let mut cells = row![
         text(format::short_date(transaction.date))
             .font(theme::MONO)
             .size(size::SMALL)
@@ -1227,22 +1243,27 @@ fn table_row<'a>(
             .color(palette.ink)
             .wrapping(text::Wrapping::None)
             .width(Length::Fill),
-        container(category).width(CATEGORY_WIDTH).clip(true),
-        rich_text([
-            span(amount.main).color(amount_color),
-            span(amount.cents).color(palette.tertiary),
-        ])
-        .font(theme::MONO)
-        .size(size::BODY)
-        .width(AMOUNT_WIDTH)
-        .align_x(Alignment::End)
-        .on_link_click(never),
-    ]
-    .spacing(space::M)
-    .padding(Padding::from([0.0, space::S]))
-    .align_y(Alignment::Center)
-    .height(table::ROW_HEIGHT - 1.0)
-    .clip(true);
+    ];
+    if columns.category {
+        cells = cells.push(container(category).width(CATEGORY_WIDTH).clip(true));
+    }
+    let cells = cells
+        .push(
+            rich_text([
+                span(amount.main).color(amount_color),
+                span(amount.cents).color(palette.tertiary),
+            ])
+            .font(theme::MONO)
+            .size(size::BODY)
+            .width(AMOUNT_WIDTH)
+            .align_x(Alignment::End)
+            .on_link_click(never),
+        )
+        .spacing(space::M)
+        .padding(Padding::from([0.0, space::S]))
+        .align_y(Alignment::Center)
+        .height(table::ROW_HEIGHT - 1.0)
+        .clip(true);
 
     column![
         button(cells)
