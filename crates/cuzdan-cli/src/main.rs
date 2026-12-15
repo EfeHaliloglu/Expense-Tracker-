@@ -1,4 +1,4 @@
-//! Cüzdan'ın giriş noktası (entry point).
+//! Walleteria'nın giriş noktası (entry point).
 //!
 //! Komut satırı kabuğu: `--version`, `merhaba`, `demo` ve `ice-aktar`.
 //! Dosya okuma ve ekrana yazma burada yapılır (IO katmanı); asıl iş mantığı kütüphane
@@ -49,12 +49,12 @@ use std::time::Duration;
 // zamanında yansıma (reflection) yoktur. Ayrıntı: docs/ogrenme/M00-kurulum.md
 // [KIYAS] C#'ta System.CommandLine'daki attribute'lara benzer; fark, Rust'ta bu
 // "attribute"ların gerçekten kod üretmesi ve her şeyin derleme zamanında çözülmesi.
-/// Cüzdan: banka ekstresi takip uygulaması.
+/// Walleteria: banka ekstresi takip uygulaması.
 #[derive(Parser)]
 #[command(
     name = "cuzdan",
     version,
-    about = "Banka ekstrelerini analiz eden öğrenme projesi"
+    about = "Walleteria: banka ekstrelerini analiz eden öğrenme projesi"
 )]
 struct Cli {
     /// SQLite veritabanı dosyası. Yoksa oluşturulur (klasörüyle birlikte).
@@ -198,7 +198,7 @@ fn main() -> Result<()> {
     match cli.command {
         // [OGREN] `println!` fonksiyon değil makrodur; `!` bunu belirtir. Makrolar
         // değişken sayıda argüman alabilir, format dizesini derleme zamanında denetler.
-        Command::Merhaba => println!("Merhaba! Cüzdan kurulumu çalışıyor."),
+        Command::Merhaba => println!("Merhaba! Walleteria kurulumu çalışıyor."),
         Command::Demo => run_demo(),
         Command::IceAktar {
             file,

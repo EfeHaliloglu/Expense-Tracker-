@@ -1,8 +1,9 @@
-# CLAUDE.md — Cüzdan (Rust öğrenme projesi)
+# CLAUDE.md — Walleteria (Rust öğrenme projesi)
 
 ## Bu proje ne?
 
-`cuzdan`, banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık rapor ve bütçe uyarısı veren bir uygulama.
+Walleteria (kod adı `cuzdan`), banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık rapor ve bütçe uyarısı veren bir uygulama.
+Görünen ad Walleteria'dır; crate'ler, `cuzdan` komutu, ortam değişkenleri ve veri yolları kod adını kullanır (ADR 0021).
 
 Asıl amaç uygulamanın kendisi değil: **Rust'ı ve sistem tasarımını bu projenin kodunu okuyarak öğreniyorum.**
 Kodu sen yazıyorsun, ben okuyup öğreniyorum. Her kararda öncelik sırası şu:

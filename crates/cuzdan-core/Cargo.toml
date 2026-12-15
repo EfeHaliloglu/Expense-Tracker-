@@ -1,6 +1,6 @@
 [package]
 name = "cuzdan-core"
-description = "Cüzdan çekirdeği: alan modeli, kategorilendirme, raporlama ve port'lar. IO yok."
+description = "Walleteria çekirdeği: alan modeli, kategorilendirme, raporlama ve port'lar. IO yok."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

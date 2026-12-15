@@ -1,4 +1,4 @@
-# Cüzdan: Cargo çalışma alanı (workspace). Kök manifest SANAL (virtual): kendi başına bir paket
+# Walleteria: Cargo çalışma alanı (workspace). Kök manifest SANAL (virtual): kendi başına bir paket
 # değildir, yalnızca üyeleri, ortak bağımlılık sürümlerini ve lint kurallarını tanımlar.
 # Mimari gerekçe: docs/kararlar/0012-crate-ayrimi-ve-bagimlilik-yonu.md
 

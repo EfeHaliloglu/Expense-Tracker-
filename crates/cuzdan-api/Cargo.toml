@@ -1,6 +1,6 @@
 [package]
 name = "cuzdan-api"
-description = "Cüzdan HTTP API'si: axum + tokio ile JSON uç noktaları, API anahtarı koruması."
+description = "Walleteria HTTP API'si: axum + tokio ile JSON uç noktaları, API anahtarı koruması."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -1,4 +1,4 @@
-//! Cüzdan terminal arayüzü (TUI): Elm mimarisiyle yazılmış etkileşimli uygulama.
+//! Walleteria terminal arayüzü (TUI): Elm mimarisiyle yazılmış etkileşimli uygulama.
 //!
 //! Dört modül, tek yönlü veri akışı: `state` (durum + saf `update`) ← `app` (olay döngüsü,
 //! yan etkilerin yürütülmesi) → `view` (durumu çizen `render`). Terminale yalnızca `terminal`

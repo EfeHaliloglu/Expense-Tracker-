@@ -1,4 +1,4 @@
-# Cüzdan — Yol Haritası
+# Walleteria — Yol Haritası
 
 Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık rapor ve bütçe uyarısı veren bir uygulama.
 

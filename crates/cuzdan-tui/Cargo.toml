@@ -1,6 +1,6 @@
 [package]
 name = "cuzdan-tui"
-description = "Cüzdan terminal arayüzü: Elm mimarisiyle (durum, olay, güncelleme, görünüm) ratatui uygulaması."
+description = "Walleteria terminal arayüzü: Elm mimarisiyle (durum, olay, güncelleme, görünüm) ratatui uygulaması."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

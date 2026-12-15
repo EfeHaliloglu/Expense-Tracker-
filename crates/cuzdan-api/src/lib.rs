@@ -1,4 +1,4 @@
-//! Cüzdan HTTP API'si: aynı çekirdeği (`cuzdan-core`) CLI ve TUI'den sonra üçüncü bir yüzle sunar.
+//! Walleteria HTTP API'si: aynı çekirdeği (`cuzdan-core`) CLI ve TUI'den sonra üçüncü bir yüzle sunar.
 //!
 //! Katmanlar: `handlers` (HTTP: ayrıştır, yanıtla) → `service` (iş mantığı, senkron, HTTP'den
 //! habersiz) → `TransactionRepository` portu. `auth` anahtar denetler, `error` hataları HTTP

@@ -47,7 +47,7 @@ fn render_tabs(frame: &mut Frame, area: Rect, state: &AppState) {
     let tabs = Tabs::new(titles)
         .select(state.screen.index())
         .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
-        .block(Block::bordered().title(format!(" Cüzdan · {} ", state.month)));
+        .block(Block::bordered().title(format!(" Walleteria · {} ", state.month)));
     frame.render_widget(tabs, area);
 }
 
@@ -280,7 +280,7 @@ mod tests {
     fn summary_shows_totals_categories_and_budget_status() {
         let text = draw(&state(BUDGET), 100, 24);
 
-        assert!(text.contains("Cüzdan · 2026-11"), "{text}");
+        assert!(text.contains("Walleteria · 2026-11"), "{text}");
         assert!(text.contains("Toplam gelir : 10.000,00"), "{text}");
         assert!(text.contains("Toplam gider : 1.049,99"), "{text}");
         assert!(text.contains("Market"), "{text}");

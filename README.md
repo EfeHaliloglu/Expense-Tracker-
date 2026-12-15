@@ -1,6 +1,10 @@
-# Cüzdan
+# Walleteria
+
+<img src="crates/cuzdan-gui/assets/icon/walleteria.svg" alt="Walleteria ikonu" width="64">
 
 Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık rapor ve bütçe uyarısı veren bir Rust uygulaması.
+
+Kod adı `cuzdan`: komut (`cuzdan gui`, `cuzdan rapor` ...), crate'ler, ortam değişkenleri ve veritabanı dosyası bu adı kullanır (ADR 0021).
 
 Asıl amaç Rust'ı ve sistem tasarımını kodu okuyarak öğrenmek. Aşamalar için `ROADMAP.md`, çalışma kuralları için `CLAUDE.md` dosyasına bakın.
 

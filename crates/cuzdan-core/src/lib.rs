@@ -1,4 +1,4 @@
-//! Cüzdan çekirdeği (core): alan modeli, saf hesaplamalar ve port'lar.
+//! Walleteria çekirdeği (core): alan modeli, saf hesaplamalar ve port'lar.
 //!
 //! Bu crate'te IO YOKTUR: dosya, ağ, veritabanı, terminal. Para, işlem, kategori, kural,
 //! rapor, bütçe ve depo SÖZLEŞMESİ (`repository::TransactionRepository`) burada yaşar;

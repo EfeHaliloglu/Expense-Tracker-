@@ -1,4 +1,4 @@
-//! Cüzdan arka plan işleri: kur çekme, bütçe uyarısı denetimi ve bildirim gönderme.
+//! Walleteria arka plan işleri: kur çekme, bütçe uyarısı denetimi ve bildirim gönderme.
 //!
 //! Uzun süre çalışan bir servis: zamanlanmış görevler (`service`), tek tek işler (`jobs`), aralarında
 //! `mpsc` kanalı, bildirim adaptörleri (`notify`), dış kur servisi (`tcmb`) ve yeniden deneme
