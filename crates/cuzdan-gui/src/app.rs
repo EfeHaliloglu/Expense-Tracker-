@@ -27,6 +27,7 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 use crate::budget::{self, BudgetMessage};
+use crate::commands::CommandMessage;
 use crate::data::{self, Loaded};
 use crate::edit::{self, Classification, EditError, Step};
 use crate::import::{self, Failure, ImportMessage, ImportPreview, ImportRequest};
@@ -223,6 +224,7 @@ impl<R: Store> App<R> {
                 FocusTarget::Pattern => Id::new(view::PATTERN_ID),
                 FocusTarget::Probe => Id::new(view::PROBE_ID),
                 FocusTarget::BudgetLimit(index) => view::budget_limit_id(index),
+                FocusTarget::CommandPalette => Id::new(view::COMMAND_PALETTE_ID),
             }),
             Effect::FocusNext => operation::focus_next(),
             Effect::FocusPrevious => operation::focus_previous(),
@@ -554,6 +556,7 @@ fn subscription<R>(app: &App<R>) -> Subscription<Message> {
         keyboard::listen().filter_map(map_key),
         window::events().filter_map(map_window),
         iced::system::theme_changes().map(system_theme_changed),
+        iced::event::listen_with(captured_escape),
     ];
     // Saat yalnızca durum isterse var (bkz. `State::needs_clock`): liste değişince iced eski
     // aboneliği durdurur, yenisini başlatır.
@@ -563,6 +566,28 @@ fn subscription<R>(app: &App<R>) -> Subscription<Message> {
     // [OGREN] `Subscription::batch` birden çok aboneliği tek bir değerde birleştirir; her biri
     // kendi kimliğiyle ayrı ayrı izlenir.
     Subscription::batch(subscriptions)
+}
+
+// [DIKKAT] `Esc` bir giriş kutusundayken kutunun kendisi tarafından YAKALANIR (odaktan çıkar) ve
+// `keyboard::listen`'e hiç gelmez. Komut paletinin kutusu hep odakta olduğu için palet `Esc` ile
+// kapanmazdı. `event::listen_with` yakalanan olayları da görür (`Status::Captured`); yalnızca
+// yakalanmış `Esc`'i paleti kapatma isteğine çeviriyoruz. Palet kapalıysa durum bunu yok sayar;
+// öteki kutulardaki davranış (ilk `Esc` odaktan çıkar) değişmez.
+fn captured_escape(
+    event: iced::Event,
+    status: iced::event::Status,
+    _window: window::Id,
+) -> Option<Message> {
+    match (event, status) {
+        (
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }),
+            iced::event::Status::Captured,
+        ) => Some(Message::Commands(CommandMessage::Close)),
+        _ => None,
+    }
 }
 
 /// İşletim sisteminin teması. `Mode::None` (sistem söylemiyor) açık sayılır.
@@ -599,6 +624,7 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
         };
         return match character.as_str() {
             "z" | "Z" => Some(Message::Undo),
+            "k" | "K" => Some(Message::Commands(CommandMessage::Toggle)),
             "o" | "O" => Some(Message::Import(ImportMessage::PickFile)),
             other => other
                 .parse::<usize>()
@@ -617,6 +643,8 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
         Key::Named(Named::Tab) => Some(Message::FocusNext),
         Key::Named(Named::ArrowLeft) => Some(Message::PreviousMonth),
         Key::Named(Named::ArrowRight) => Some(Message::NextMonth),
+        Key::Named(Named::ArrowDown) => Some(Message::SelectNext),
+        Key::Named(Named::ArrowUp) => Some(Message::SelectPrevious),
         Key::Named(Named::Enter) => Some(Message::Enter),
         Key::Named(Named::Escape) => Some(Message::Escape),
         Key::Character(character) => match character.as_str() {
@@ -625,6 +653,7 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
             "/" => Some(Message::FocusSearch),
             "s" | "S" => Some(Message::Inbox(InboxMessage::Skip)),
             "e" | "E" => Some(Message::StartEditing),
+            "?" => Some(Message::Navigate(Screen::Settings)),
             other => other.parse::<usize>().ok().map(Message::Digit),
         },
         _ => None,
@@ -702,6 +731,60 @@ mod tests {
         ));
         let left = press(Key::Named(Named::ArrowLeft), Modifiers::empty());
         assert!(matches!(map_key(left), Some(Message::PreviousMonth)));
+    }
+
+    #[test]
+    fn palette_help_and_arrow_keys_are_mapped() {
+        let ctrl_k = press(Key::Character("k".into()), Modifiers::CTRL);
+        assert!(matches!(
+            map_key(ctrl_k),
+            Some(Message::Commands(CommandMessage::Toggle))
+        ));
+        let help = press(Key::Character("?".into()), Modifiers::SHIFT);
+        assert!(matches!(
+            map_key(help),
+            Some(Message::Navigate(Screen::Settings))
+        ));
+        let down = press(Key::Named(Named::ArrowDown), Modifiers::empty());
+        assert!(matches!(map_key(down), Some(Message::SelectNext)));
+    }
+
+    #[test]
+    fn every_listed_shortcut_is_mapped() {
+        // Kısayol listesindeki (Ayarlar ekranı) tek karakterli ve Ctrl'li tuşların her biri
+        // `map_key`'de bir mesaja çıkmalı: liste elle yazıldığı için eşlemeden kopabilir.
+        for group in crate::commands::SHORTCUTS {
+            for (keys, _) in group.entries {
+                let event = if let Some(letter) = keys.strip_prefix("Ctrl+") {
+                    if letter.contains(' ') {
+                        continue; // "Ctrl+1 – 7" gibi aralıklar
+                    }
+                    press(
+                        Key::Character(letter.to_lowercase().into()),
+                        Modifiers::CTRL,
+                    )
+                } else if keys.chars().count() == 1 {
+                    press(
+                        Key::Character(keys.to_lowercase().into()),
+                        Modifiers::empty(),
+                    )
+                } else {
+                    continue; // "← →", "Tab  Shift+Tab", "Enter": adlı tuşlar ayrı testlerde
+                };
+                assert!(map_key(event).is_some(), "{keys} eşlenmemiş");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_captured_escape_closes_the_palette() {
+        let id = window::Id::unique();
+        let escape = iced::Event::Keyboard(press(Key::Named(Named::Escape), Modifiers::empty()));
+        assert!(matches!(
+            captured_escape(escape.clone(), iced::event::Status::Captured, id),
+            Some(Message::Commands(CommandMessage::Close))
+        ));
+        assert!(captured_escape(escape, iced::event::Status::Ignored, id).is_none());
     }
 
     #[test]

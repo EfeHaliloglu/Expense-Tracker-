@@ -8,6 +8,7 @@
 mod app;
 pub mod budget;
 pub mod chart;
+pub mod commands;
 pub mod data;
 pub mod edit;
 pub mod files;

@@ -17,6 +17,7 @@ use cuzdan_core::rules::RuleSet;
 use cuzdan_core::transaction::Transaction;
 
 use crate::budget::{self, BudgetMessage, BudgetState};
+use crate::commands::{self, Command, CommandMessage, CommandPalette};
 use crate::data::{Loaded, Snapshot};
 use crate::edit::{Classification, Step};
 use crate::import::{self, ImportMessage, ImportPreview, ImportRequest, ImportState};
@@ -226,6 +227,8 @@ pub enum FocusTarget {
     Probe,
     /// Bütçe: bu sıradaki satırın limit kutusu.
     BudgetLimit(usize),
+    /// Komut paletinin arama kutusu.
+    CommandPalette,
 }
 
 /// Uygulamanın verisinin o anki hâli.
@@ -336,6 +339,8 @@ pub enum Message {
     OpenFolder(ConfigFile),
     /// Klasör açılamadı (dosya yöneticisi başlatılamadı).
     FolderFailed(String),
+    /// Komut paletinin mesajları (`Ctrl+K`).
+    Commands(CommandMessage),
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
@@ -505,6 +510,8 @@ pub struct State {
     pub theme: ThemeChoice,
     /// İşletim sistemi koyu temada mı? (`ThemeChoice::System` için; öğrenilene kadar açık.)
     pub system_dark: bool,
+    /// Komut paleti (`None`: kapalı).
+    pub commands: Option<CommandPalette>,
 }
 
 impl State {
@@ -531,6 +538,7 @@ impl State {
             budget_edit: BudgetState::default(),
             theme: ThemeChoice::default(),
             system_dark: false,
+            commands: None,
         };
         (state, Effect::Load(None))
     }
@@ -538,6 +546,22 @@ impl State {
     /// Koyu renkler mi kullanılıyor (seçime ve işletim sistemine göre)?
     pub fn is_dark(&self) -> bool {
         self.theme.is_dark(self.system_dark)
+    }
+
+    fn update_commands(&mut self, message: CommandMessage) -> Effect {
+        match commands::update(&mut self.commands, message) {
+            commands::Outcome::Nothing => Effect::None,
+            commands::Outcome::Opened => Effect::Focus(FocusTarget::CommandPalette),
+            // Tek mesaja sığmayan komut: önce ekran, sonra düzenleme (`E` yalnızca Bütçe'de çalışır).
+            commands::Outcome::Run(Command::EditLimits) => {
+                self.screen = Screen::Budget;
+                self.update_budget(BudgetMessage::Edit)
+            }
+            // [OGREN] Komut bir `Message` üretir ve aynı `handle`'a geri verilir (özyineleme,
+            // recursion). Böylece "palet ile geri al" ve "Ctrl+Z ile geri al" TEK kod yolundan geçer;
+            // paletin kendi eylem kopyaları yok.
+            commands::Outcome::Run(command) => self.handle(command.message()),
+        }
     }
 
     /// Hazır veri varsa ona erişim.
@@ -610,6 +634,20 @@ impl State {
     }
 
     fn handle(&mut self, message: Message) -> Effect {
+        // Komut paleti açıkken ok tuşları, `Enter` ve `Esc` ona gider: alttaki ekran (tablo seçimi,
+        // ayrıntı paneli, düzenleme) palet kapanana kadar bunları görmez.
+        if self.commands.is_some() {
+            let for_palette = match message {
+                Message::SelectNext => Some(CommandMessage::Next),
+                Message::SelectPrevious => Some(CommandMessage::Previous),
+                Message::Enter => Some(CommandMessage::Submit),
+                Message::Escape => Some(CommandMessage::Close),
+                _ => None,
+            };
+            if let Some(palette_message) = for_palette {
+                return self.update_commands(palette_message);
+            }
+        }
         match message {
             Message::Navigate(screen) => {
                 self.screen = screen;
@@ -801,6 +839,7 @@ impl State {
                 self.notice = Some(Notice::error(format!("Klasör açılamadı: {error}")));
                 Effect::None
             }
+            Message::Commands(message) => self.update_commands(message),
             Message::FocusNext => Effect::FocusNext,
             Message::FocusPrevious => Effect::FocusPrevious,
             Message::Tick => {
@@ -2081,5 +2120,75 @@ mod tests {
         assert!(state.notice.as_ref().is_some_and(|notice| notice.error));
         assert_eq!(state.budget_edit.inputs.as_ref().unwrap()[0].text, "1");
         assert_eq!(state.budget, Budget::from_toml_str(MARKET).unwrap());
+    }
+
+    // --- Tema ve komut paleti (M18b) ---
+
+    #[test]
+    fn choosing_a_theme_applies_it_at_once_and_saves_it_once() {
+        let mut state = on_transactions();
+        assert!(!state.is_dark(), "sistem, sistem açıkken açık");
+        state.update(Message::SystemThemeChanged(true));
+        assert!(state.is_dark(), "sistem teması izlenir");
+
+        assert_eq!(
+            state.update(Message::ChooseTheme(ThemeChoice::Light)),
+            Effect::SaveTheme(ThemeChoice::Light)
+        );
+        assert!(!state.is_dark());
+        assert_eq!(
+            state.update(Message::ChooseTheme(ThemeChoice::Light)),
+            Effect::None,
+            "aynı seçim yeniden yazılmaz"
+        );
+
+        state.update(Message::ThemeSaved(Err("salt okunur".into())));
+        assert!(state.notice.as_ref().is_some_and(|notice| notice.error));
+        assert_eq!(state.theme, ThemeChoice::Light, "seçim bu oturumda kalır");
+    }
+
+    #[test]
+    fn the_open_palette_takes_arrows_enter_and_escape() {
+        let mut state = on_transactions();
+        assert_eq!(
+            state.update(Message::Commands(CommandMessage::Toggle)),
+            Effect::Focus(FocusTarget::CommandPalette)
+        );
+        state.update(Message::Commands(CommandMessage::Query("tema".into())));
+        // `j`/`↓` tabloda satır seçerdi; palet açıkken paletin listesinde gezer.
+        state.update(Message::SelectNext);
+        assert_eq!(state.table.selected, None, "tablo seçimi değişmedi");
+        assert_eq!(state.commands.as_ref().unwrap().selected, 1);
+
+        // `Enter` ayrıntı panelini açmaz, seçili komutu çalıştırır (ikinci tema: koyu).
+        assert_eq!(
+            commands::search("tema")[1],
+            Command::Theme(ThemeChoice::Dark)
+        );
+        assert_eq!(
+            state.update(Message::Enter),
+            Effect::SaveTheme(ThemeChoice::Dark)
+        );
+        assert!(state.commands.is_none());
+        assert!(!state.table.detail_open);
+        assert!(state.is_dark());
+
+        state.update(Message::Commands(CommandMessage::Toggle));
+        state.update(Message::Escape);
+        assert!(state.commands.is_none(), "Esc kapatır");
+    }
+
+    #[test]
+    fn the_edit_limits_command_opens_the_budget_screen_in_edit_mode() {
+        let mut state = with_budget(MARKET);
+        state.update(Message::Navigate(Screen::Summary));
+        state.update(Message::Commands(CommandMessage::Toggle));
+        state.update(Message::Commands(CommandMessage::Query("limit".into())));
+        assert_eq!(
+            state.update(Message::Commands(CommandMessage::Submit)),
+            Effect::Focus(FocusTarget::BudgetLimit(0))
+        );
+        assert_eq!(state.screen, Screen::Budget);
+        assert!(state.budget_edit.inputs.is_some());
     }
 }

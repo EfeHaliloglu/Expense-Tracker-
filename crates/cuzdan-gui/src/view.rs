@@ -9,10 +9,12 @@ use std::sync::LazyLock;
 // [OGREN] `mod inbox;` bir DOSYA modülünün içinde: Rust 2018'den beri `view.rs`'in alt modülleri
 // `view/` klasöründe durabilir (`src/view/inbox.rs`); eski `view/mod.rs` düzenine gerek yok.
 mod budget;
+mod commands;
 mod import;
 mod inbox;
 mod rules;
 
+pub use commands::COMMAND_PALETTE_ID;
 pub use inbox::{NEW_CATEGORY_ID, PATTERN_ID};
 pub use rules::PROBE_ID;
 
@@ -70,14 +72,22 @@ pub fn view<'a>(
         .width(Length::Fill)
         .height(Length::Fill);
 
-    row![
+    let window = row![
         sidebar(state, palette, &config.database_label),
         container(main)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(theme::fill(palette.background)),
-    ]
-    .into()
+    ];
+    // [DIKKAT] Kök HEP bir `stack`, palet kapalıyken de. iced widget'ların iç durumunu (kaydırma
+    // konumu, kutudaki imleç) ağaçtaki YERİNE ve TİPİNE göre eşler. Palet açılınca kök `row`'dan
+    // `stack`'e dönseydi alttaki bütün ekranın durumu sıfırlanırdı: tablo başa kayardı. Böyle
+    // pencere hep ilk katman; palet yalnızca ikinci katman olarak eklenip çıkarılıyor.
+    let mut layers = iced::widget::stack![window];
+    if let Some(open) = &state.commands {
+        layers = layers.push(commands::overlay(open, palette));
+    }
+    layers.into()
 }
 
 // --- Kenar çubuğu -----------------------------------------------------------------------------
