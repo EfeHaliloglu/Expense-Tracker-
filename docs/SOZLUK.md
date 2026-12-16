@@ -194,3 +194,9 @@
 | yarış durumu | race condition | Sonucun işlerin hangi sırada bittiğine bağlı olması; geç gelen eski bir sonucun yenisinin yerine geçmesi gibi | M17 |
 | dosya seçici | file dialog | İşletim sisteminin "Aç" penceresi (`rfd::AsyncFileDialog`) | M17 |
 | sürükle-bırak | drag and drop | Dosyanın pencereye bırakılması; iced'de `window::Event::FileDropped` | M17 |
+| biçimi koruyarak düzenleme | format-preserving edit | Bir dosyayı ayrıştırıp yalnızca değişen yeri yeniden yazmak; yorumlar, boşluklar ve sıra aynen kalır (`toml_edit`) | M18a |
+| süsleme | decor (`toml_edit::Decor`) | Bir TOML öğesinin önündeki ve arkasındaki boşluk ve yorumlar; sözdizimi ağacında öğeyle birlikte saklanır | M18a |
+| güvenli dosya değiştirme | atomic file replace | Yeni içeriği yanına yazıp `rename` ile tek adımda yerine koymak; dosya hiçbir anda yarım görülmez | M18a |
+| doğrusal tahmin | linear projection | "Bu hızla giderse": şimdiye kadarki harcamayı geçen güne bölüp ayın uzunluğuyla çarpmak (bölme en sonda) | M18a |
+| ödüncü bölmek | borrow splitting | Aynı struct'ın farklı alanlarını aynı anda ayrı ayrı (biri `&`, biri `&mut`) ödünç almak; metot sınırından geçmez | M18a |
+| odak | focus | Klavye girdisinin hangi kutuya gittiği; iced'de `widget::Id` ve `operation::focus` / `focus_next` | M18a |

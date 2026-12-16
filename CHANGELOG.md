@@ -4,6 +4,21 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M18a
+
+### Eklendi
+- Masaüstü Bütçe ekranı (`4`): limitli kategorilerin harcaması, kullanım göstergesi, kalan ya da
+  aşım, "bu hızla ay sonunda" tahmini (doğrusal) ve limiti aşıp aşmayacağı. Limiti olmayan
+  kategoriler "Limit ekle" ile aynı tabloda.
+- Limitleri ekrandan düzenlemek: `E`, `Tab` / `Shift+Tab`, `Enter` kaydeder, `Esc` vazgeçer. Boş
+  bırakılan limit kaldırılır, geçersiz tutar kaydı engeller.
+- `butce.toml` yorumları, boş satırları ve satır sonları (CRLF dahil) korunarak yazılır; dosya
+  yoksa oluşturulur. Yazma yarıda kalırsa eski dosya bozulmaz.
+- `Tab` / `Shift+Tab` bütün ekranlarda giriş kutuları arasında gezer.
+
+### Değişti
+- Özet ekranındaki "Limit yok" notu Bütçe ekranını gösteriyor.
+
 ## [Yayımlanmadı] — M17
 
 ### Eklendi

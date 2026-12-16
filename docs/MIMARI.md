@@ -531,6 +531,49 @@ flowchart LR
   ortak). Bağımlılık yönü değişmedi: ikisi de çekirdeğe bağımlı, arayüze değil.
 - `cuzdan gui` veritabanını oluşturur, `--ayarlar` (biçimler) ve `--kur-adresi` alır.
 
+## M18a: Bütçe ekranı ve limit düzenleme
+
+Arayüz ilk kez bir yapılandırma dosyasını yazıyor. Düzenleme saf bir metin dönüşümü
+(`budget_file::apply_changes`, çekirdekte, `toml_edit` ile); dosyayı okuyup yazmak arayüzde.
+Değişiklikler kayıt anındaki metne uygulanır, sonuç okuyucudan geçmeden yazılmaz. Gerekçe:
+ADR 0026.
+
+```mermaid
+flowchart LR
+    subgraph GUI["cuzdan-gui"]
+        VIEW["view::budget<br/>şerit, tablo, kutular"]
+        ST["budget::update<br/>görüntüle ⇄ düzenle"]
+        APP["app::perform"]
+        SAVE["budget::save<br/>oku → uygula → .yeni → rename"]
+    end
+    subgraph CORE["cuzdan-core"]
+        BS["BudgetStatus::projection"]
+        BF["budget_file::apply_changes<br/>(toml_edit)"]
+        BR["Budget::from_toml_str<br/>(doğrulama)"]
+    end
+    FILE[("butce.toml")]
+    BS --> VIEW
+    VIEW -->|"E / Enter / Esc / Tab"| ST
+    ST -->|"Effect::SaveBudget(değişiklikler)"| APP
+    APP -->|"spawn_blocking"| SAVE
+    FILE --> SAVE
+    SAVE --> BF --> BR
+    SAVE --> FILE
+    SAVE -->|"Saved(Budget)"| ST
+    ST -->|"State.budget değişir → Effect::Load"| APP
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `cuzdan-core::budget_file` | `butce.toml` metnini biçimi koruyarak değiştirmek | hayır |
+| `cuzdan-gui::budget` | satırlar, özet, düzenleme durumu, kutu denetimi, dosyaya güvenli yazma | hayır |
+| `view::budget` | şerit, tablo, gösterge, kutular | evet |
+
+- Bütçe artık `State`'te (`State.budget`); her yükleme o anki bütçeyi arka plana götürür.
+- `Effect::Focus` `widget::Id` ile çalışır: sabit kutular `&'static str`, bütçe kutuları
+  `butce-limit-N`. `Tab` / `Shift+Tab` her ekranda `focus_next` / `focus_previous`.
+- `cuzdan-core` yeni bağımlılık: `toml_edit`. `cuzdan gui --butce` artık yazılan dosyadır.
+
 ### Görünen ad
 
 Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam

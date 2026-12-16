@@ -110,7 +110,7 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
   `TransactionRepository::already_saved` (kaydetmeden "zaten kayıtlı", M17). İki aşamalı onay ve
   iptal: ADR 0025.
 
-## 5. Bütçe (M18)
+## 5. Bütçe (M18a)
 
 **Amaç:** Limitleri görmek ve değiştirmek.
 
@@ -123,6 +123,20 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
 - Limiti olmayan kategoriler ve "Limit ekle".
 - **Veri:** `Budget`, `BudgetStatus`; ay sonu tahmini için yeni saf fonksiyon (M18). Tahmin tamsayı
   kuruşla yapılır (`f64` yok).
+- **Uygulanan (M18a):**
+  - Şerit dört hücre: limitlilerde harcanan, toplam limit, kalan ya da limit aşımı (kırmızı,
+    eksi işaretsiz), durum (üstte aşıldı · yakın, altta yolunda).
+  - Tablo tek parça. Limitliler `BudgetStatus` sırasıyla (en yüksek kullanım üstte), altında ince
+    bir çizgi ve limitsizler: bu ay harcananlar önce, sonra kurallardaki diğer kategoriler.
+    `Diğer` (kategorisiz) listede yok; onun yeri Kategorisiz kutusu.
+  - Tahmin hücresi "5.063,39 · aşar / sınırda / yolunda". Ay bittiyse "ay bitti", gelecek ayda
+    boş.
+  - Düzenleme: `E` ya da "Limitleri düzenle" ilk kutuya, "Limit ekle" o satırın kutusuna
+    odaklanır; `Tab` / `Shift+Tab` kutular arasında, `Enter` kaydeder, `Esc` vazgeçer. Geçersiz
+    kutunun altında kısa neden ("tutar okunamadı", "sıfırdan büyük olmalı"). Boş kutu limiti
+    kaldırır. Hiçbir şey değişmediyse Kaydet kapalı.
+  - Kaydedince "Limitler kaydedildi." bildirimi ve yeniden yükleme. Yazılamazsa hata bildirimi;
+    kutular ve yazılanlar korunur.
 
 ## 6. Kurallar (M16)
 

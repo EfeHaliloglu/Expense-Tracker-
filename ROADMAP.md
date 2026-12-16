@@ -31,7 +31,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
 - [x] M16b — Kurallar ekranı
 - [x] M17 — İçe aktarma akışı ve arka plan görevleri
-- [ ] M18a — Bütçe ekranı ve limit düzenleme
+- [x] M18a — Bütçe ekranı ve limit düzenleme
 - [ ] M18b — Ayarlar, komut paleti, erişilebilirlik ve paketleme
 
 ---
@@ -729,8 +729,11 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - GUI Kategorisiz: kutu verisini (`InboxData`) ay değişiminde yeniden kurmamak; yalnızca yazmadan sonra. M16a ölçümü: 100.000 işlemde `data::load` 48–110 ms, bunun ~66 ms'si kutu (ADR 0023)
 - GUI Kategorisiz: önizlemeyi kalıp yazılırken arka planda hesaplamak ya da bekleyen işlemlerin normalize edilmiş açıklamalarını yüklemede saklamak (M15'teki arama anahtarları gibi); şu an 100.000 işlemde tuş başına ~24 ms
 - TUI: `append_rule` ve kategori atamasını `cuzdan-gui::edit`'teki doğrula → depo → dosya akışıyla ortaklaştırmak (geri alma TUI'ye de gelir)
-- GUI Kategorisiz: kalıp kutusuna klavyeyle odaklanma kısayolu (`Tab` ya da `/`); şu an fareyle
+- GUI Kategorisiz: kalıp kutusuna doğrudan odaklanma kısayolu (M18a'dan beri `Tab` kutular arasında geziyor, ama kutuya tek tuşla gidilemiyor)
 - GUI Kurallar: ekrandan kural düzenleme, silme ve sıra/öncelik değiştirme (`kurallar.toml`'u bütünüyle yeniden yazan, geri alınabilir bir model ister; M16a'nın sona ekle/kes modeli yetmez, ADR 0024)
 - GUI Kurallar: gölgelenen kuralları bütün geçmişe göre bulmak (yalnızca bu ay değil) ve "hiç eşleşemez" kuralları statik olarak tespit etmek (ör. aynı kalıplı daha yüksek öncelikli kural)
 - GUI İçe aktar (M17): bir içe aktarmayı geri almak (o dosyadan gelen işlemleri topluca silmek; işlemle birlikte içe aktarma kimliğini saklamak gerekir)
 - GUI İçe aktar (M17): kalıcı "son içe aktarmalar" listesi (şu an yalnızca bu oturum)
+- GUI Bütçe (M18a): limit düzenlemesini geri almak (kayıttan önceki `butce.toml` metnini saklayıp `Ctrl+Z` ile geri yazmak; ADR 0026)
+- Bütçe tahmini (M18a): doğrusal tahmin yerine düzenli ödemeleri (kira, abonelik) ayıran ya da geçmiş ayların aynı gününe bakan bir model (ADR 0026)
+- `kurallar.toml`'u da `toml_edit` ile biçimi koruyarak düzenlemek (Kurallar ekranından düzenleme/silme için altyapı hazır, ADR 0026)
