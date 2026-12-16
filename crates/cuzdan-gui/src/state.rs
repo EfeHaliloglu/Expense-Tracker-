@@ -9,11 +9,14 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use cuzdan_core::budget::Budget;
+use cuzdan_core::budget_file::LimitChange;
 use cuzdan_core::money::Money;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::rules::RuleSet;
 use cuzdan_core::transaction::Transaction;
 
+use crate::budget::{self, BudgetMessage, BudgetState};
 use crate::data::{Loaded, Snapshot};
 use crate::edit::{Classification, Step};
 use crate::import::{self, ImportMessage, ImportPreview, ImportRequest, ImportState};
@@ -86,8 +89,9 @@ impl Screen {
             | Screen::Transactions
             | Screen::Uncategorized
             | Screen::Import
-            | Screen::Rules => None,
-            Screen::Budget | Screen::Settings => Some("M18"),
+            | Screen::Rules
+            | Screen::Budget => None,
+            Screen::Settings => Some("M18b"),
         }
     }
 }
@@ -311,6 +315,8 @@ pub enum Message {
     RatesUpdated(Result<RatesUpdate, String>),
     /// Saat: saniyede bir (yalnızca bir şey zamana bağlıyken, bkz. `State::needs_clock`).
     Tick,
+    /// Bütçe ekranının mesajları.
+    Budget(BudgetMessage),
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
@@ -348,6 +354,8 @@ pub enum Effect {
     UpdateRates,
     /// Süren kur güncellemesini durdur.
     CancelRates,
+    /// Bütçe limitlerini `butce.toml`'a yaz.
+    SaveBudget(Vec<LimitChange>),
 }
 
 /// İşlemler ekranının durumu: kullanıcının SEÇTİKLERİ. Süzülmüş liste burada değil, her seferinde
@@ -462,11 +470,15 @@ pub struct State {
     pub rates: RatesJob,
     /// Depodaki en yeni kurun tarihi (yüklemeden ya da güncellemeden öğrenilir).
     pub rates_date: Option<NaiveDate>,
+    /// Bütçe limitleri (Bütçe ekranından düzenlendikçe değişir; her yükleme bunu kullanır).
+    pub budget: Budget,
+    /// Bütçe ekranının düzenleme durumu.
+    pub budget_edit: BudgetState,
 }
 
 impl State {
     /// Başlangıç durumu ve ilk yan etki: en yeni ayı yükle.
-    pub fn new(today: NaiveDate, rules: Rules) -> (State, Effect) {
+    pub fn new(today: NaiveDate, rules: Rules, budget: Budget) -> (State, Effect) {
         let state = State {
             screen: Screen::Summary,
             data: Data::Loading,
@@ -484,6 +496,8 @@ impl State {
             import: ImportState::default(),
             rates: RatesJob::Idle,
             rates_date: None,
+            budget,
+            budget_edit: BudgetState::default(),
         };
         (state, Effect::Load(None))
     }
@@ -624,6 +638,7 @@ impl State {
             Message::Escape => match self.screen {
                 Screen::Uncategorized => self.update_inbox(InboxMessage::Cancel),
                 Screen::Import => self.update_import(ImportMessage::Cancel),
+                Screen::Budget => self.update_budget(BudgetMessage::Cancel),
                 Screen::Rules => {
                     self.probe.clear();
                     Effect::None
@@ -660,6 +675,7 @@ impl State {
             Message::Enter => match self.screen {
                 Screen::Uncategorized => self.update_inbox(InboxMessage::Save),
                 Screen::Import => self.update_import(ImportMessage::Confirm),
+                Screen::Budget => self.update_budget(BudgetMessage::Save),
                 _ => self.toggle_detail(),
             },
             Message::Inbox(message) => self.update_inbox(message),
@@ -719,6 +735,7 @@ impl State {
                 Effect::CancelRates
             }
             Message::RatesUpdated(result) => self.rates_updated(result),
+            Message::Budget(message) => self.update_budget(message),
             Message::Tick => {
                 self.tick();
                 Effect::None
@@ -758,6 +775,36 @@ impl State {
             import::Outcome::SaveFailed(error) => {
                 self.writing = false;
                 self.notice = Some(Notice::error(format!("Kaydedilemedi: {error}")));
+                Effect::None
+            }
+        }
+    }
+
+    /// Bütçe ekranının mesajı.
+    fn update_budget(&mut self, message: BudgetMessage) -> Effect {
+        // [OGREN] ALANLARI AYRI AYRI ÖDÜNÇ ALMAK (borrow splitting). `rows` hem `self.data`'dan
+        // (anlık görüntü) hem `self.rules`'tan ödünç alır; aynı anda `self.budget_edit`'i
+        // DEĞİŞTİRİYORUZ. Derleyici bir struct'ın FARKLI alanlarının ödünçlerini ayrı izler: biri
+        // okunurken öbürü yazılabilir. `self.snapshot()` gibi `&self` alan bir METOT çağırsaydık,
+        // ödünç bütün `self`'i kapsardı ve `&mut self.budget_edit` E0502 verirdi. Bu yüzden burada
+        // serbest fonksiyon `snapshot_of(&self.data)` kullanılıyor.
+        let rows = match snapshot_of(&self.data) {
+            Some(snapshot) => budget::rows(snapshot, &self.rules),
+            None => Vec::new(),
+        };
+        match budget::update(&mut self.budget_edit, message, &rows) {
+            budget::Outcome::Nothing => Effect::None,
+            budget::Outcome::Save(changes) => {
+                self.notice = None;
+                Effect::SaveBudget(changes)
+            }
+            budget::Outcome::Saved(new_budget) => {
+                self.budget = new_budget;
+                self.notice = Some(Notice::info("Limitler kaydedildi."));
+                self.reload()
+            }
+            budget::Outcome::SaveFailed(error) => {
+                self.notice = Some(Notice::error(format!("Limitler kaydedilemedi: {error}")));
                 Effect::None
             }
         }
@@ -1144,7 +1191,7 @@ mod tests {
     }
 
     fn ready(shown: &str, earliest: &str, latest: &str) -> State {
-        let (mut state, _) = State::new(today(), Rules::default());
+        let (mut state, _) = State::new(today(), Rules::default(), Budget::default());
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot(
             shown, earliest, latest,
         ))))));
@@ -1153,7 +1200,7 @@ mod tests {
 
     #[test]
     fn starts_loading_the_latest_month_on_the_summary() {
-        let (state, effect) = State::new(today(), Rules::default());
+        let (state, effect) = State::new(today(), Rules::default(), Budget::default());
         assert_eq!(state.screen, Screen::Summary);
         assert_eq!(state.data, Data::Loading);
         assert_eq!(effect, Effect::Load(None));
@@ -1161,7 +1208,7 @@ mod tests {
 
     #[test]
     fn empty_database_shows_first_run() {
-        let (mut state, _) = State::new(today(), Rules::default());
+        let (mut state, _) = State::new(today(), Rules::default(), Budget::default());
         let effect = state.update(Message::Loaded(Ok(Loaded::Empty)));
         assert_eq!(state.data, Data::Empty);
         assert_eq!(effect, Effect::None);
@@ -1201,14 +1248,14 @@ mod tests {
 
     #[test]
     fn month_keys_do_nothing_before_data_arrives() {
-        let (mut state, _) = State::new(today(), Rules::default());
+        let (mut state, _) = State::new(today(), Rules::default(), Budget::default());
         assert_eq!(state.update(Message::NextMonth), Effect::None);
         assert_eq!(state.data, Data::Loading);
     }
 
     #[test]
     fn failure_is_shown_and_retry_reloads() {
-        let (mut state, _) = State::new(today(), Rules::default());
+        let (mut state, _) = State::new(today(), Rules::default(), Budget::default());
         state.update(Message::Loaded(Err("veritabanı kilitli".to_string())));
         assert_eq!(state.data, Data::Failed("veritabanı kilitli".to_string()));
 
@@ -1236,7 +1283,7 @@ mod tests {
             tx(2, 5, "KAFE MOLA", -8_000),
             tx(3, 9, "MİGROS JET", -2_000),
         ]);
-        let (mut state, _) = State::new(today(), Rules::default());
+        let (mut state, _) = State::new(today(), Rules::default(), Budget::default());
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
         state.update(Message::Navigate(Screen::Transactions));
         state
@@ -1413,7 +1460,7 @@ mod tests {
         let rules =
             RuleSet::from_toml_str("[[kural]]\nkategori = \"Market\"\niceren = [\"migros\"]\n")
                 .unwrap();
-        let (mut state, _) = State::new(today(), Rules::new(rules));
+        let (mut state, _) = State::new(today(), Rules::new(rules), Budget::default());
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
         state.update(Message::Navigate(Screen::Uncategorized));
         state
@@ -1635,7 +1682,7 @@ mod tests {
              [[kural]]\nkategori = \"Ulaşım\"\niceren = [\"taksi\"]\n",
         )
         .unwrap();
-        let (mut state, _) = State::new(today(), Rules::new(rules));
+        let (mut state, _) = State::new(today(), Rules::new(rules), Budget::default());
         state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(snapshot)))));
         state.update(Message::Navigate(Screen::Rules));
         state
@@ -1740,7 +1787,7 @@ mod tests {
 
     #[test]
     fn the_import_screen_works_on_an_empty_database() {
-        let (mut state, _) = State::new(today(), Rules::default());
+        let (mut state, _) = State::new(today(), Rules::default(), Budget::default());
         state.update(Message::Loaded(Ok(Loaded::Empty)));
         let effect = state.update(import(ImportMessage::PickFile));
         assert_eq!(effect, Effect::PickFile);
@@ -1888,5 +1935,64 @@ mod tests {
             state.update(Message::Tick);
         }
         assert!(state.notice.is_some());
+    }
+
+    // --- Bütçe ekranı ---
+
+    fn with_budget(limits: &str) -> State {
+        let budget = Budget::from_toml_str(limits).unwrap();
+        let mut shown = snapshot("2026-12", "2026-01", "2026-12");
+        shown.budget = budget.evaluate(&shown.report);
+        let (mut state, _) = State::new(today(), Rules::default(), budget);
+        state.update(Message::Loaded(Ok(Loaded::Ready(Arc::new(shown)))));
+        state.update(Message::Navigate(Screen::Budget));
+        state
+    }
+
+    const MARKET: &str = "[[limit]]\nkategori = \"Market\"\naylik = \"3.000,00\"\n";
+
+    #[test]
+    fn budget_limits_are_edited_saved_and_reloaded() {
+        let mut state = with_budget(MARKET);
+        // Düzenleme başlamadan `Enter` bir şey yapmaz.
+        assert_eq!(state.update(Message::Enter), Effect::None);
+
+        state.update(Message::Budget(BudgetMessage::Edit));
+        state.update(Message::Budget(BudgetMessage::Input(0, "3.500".into())));
+        let Effect::SaveBudget(changes) = state.update(Message::Enter) else {
+            panic!("kayıt bekleniyordu");
+        };
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].limit, Some(Money::from_kurus(350_000)));
+
+        let saved =
+            Budget::from_toml_str("[[limit]]\nkategori = \"Market\"\naylik = \"3.500,00\"\n")
+                .unwrap();
+        let effect = state.update(Message::Budget(BudgetMessage::Saved(Ok(saved.clone()))));
+        // Yeni limitlerle aynı ay yeniden yüklenir (yükleme `state.budget`'ı kullanır).
+        assert_eq!(effect, Effect::Load(Some(month("2026-12"))));
+        assert_eq!(state.budget, saved);
+        assert!(state.budget_edit.inputs.is_none());
+        assert!(state.notice.as_ref().is_some_and(|notice| !notice.error));
+    }
+
+    #[test]
+    fn escape_cancels_budget_editing_and_a_failed_save_keeps_the_inputs() {
+        let mut state = with_budget(MARKET);
+        state.update(Message::Budget(BudgetMessage::Edit));
+        state.update(Message::Budget(BudgetMessage::Input(0, "1".into())));
+        assert_eq!(state.update(Message::Escape), Effect::None);
+        assert!(state.budget_edit.inputs.is_none());
+
+        state.update(Message::Budget(BudgetMessage::Edit));
+        state.update(Message::Budget(BudgetMessage::Input(0, "1".into())));
+        state.update(Message::Enter);
+        let effect = state.update(Message::Budget(BudgetMessage::Saved(Err(
+            "dosya kilitli".into()
+        ))));
+        assert_eq!(effect, Effect::None);
+        assert!(state.notice.as_ref().is_some_and(|notice| notice.error));
+        assert_eq!(state.budget_edit.inputs.as_ref().unwrap()[0].text, "1");
+        assert_eq!(state.budget, Budget::from_toml_str(MARKET).unwrap());
     }
 }

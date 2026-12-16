@@ -99,7 +99,7 @@ enum Command {
     },
     /// Masaüstü arayüzünü açar. Veritabanı yoksa oluşturulur ve ilk açılış ekranı gösterilir.
     Gui {
-        /// Özet ekranında gösterilecek bütçe limitleri (dosya yoksa bütçe gösterilmez).
+        /// Bütçe limitleri. Bütçe ekranı limitleri bu dosyaya yazar (yoksa oluşturur, yorumları korur).
         #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
         budget: PathBuf,
         /// İşlemler ekranında "kategorinin nedeni" için kural dosyası (yoksa neden gösterilmez).
@@ -488,6 +488,7 @@ fn run_gui(
 ) -> Result<()> {
     let config = cuzdan_gui::GuiConfig {
         budget: load_budget_or_default(budget_path)?,
+        budget_path: budget_path.to_path_buf(),
         rules: load_rules_or_default(rules_path)?,
         rules_path: rules_path.to_path_buf(),
         formats: load_registry_or_empty(formats_path)?,

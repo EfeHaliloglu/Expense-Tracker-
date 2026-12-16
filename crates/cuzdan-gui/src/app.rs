@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use chrono::{Local, NaiveDate};
 use cuzdan_core::budget::Budget;
+use cuzdan_core::budget_file::LimitChange;
 use cuzdan_core::error::RepositoryError;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository};
@@ -24,6 +25,7 @@ use iced::{Size, Subscription, Task, Theme, window};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
+use crate::budget::{self, BudgetMessage};
 use crate::data::{self, Loaded};
 use crate::edit::{self, Classification, EditError, Step};
 use crate::import::{self, Failure, ImportMessage, ImportPreview, ImportRequest};
@@ -64,8 +66,11 @@ const RATES_TIMEOUT: Duration = Duration::from_secs(10);
 // kopyalanamaz. Yapılandırma zaten bir `Arc` içinde PAYLAŞILIYOR (`run`), kopyasına ihtiyaç yok.
 #[derive(Debug)]
 pub struct GuiConfig {
-    /// Özet ekranında değerlendirilecek bütçe (boş olabilir).
+    /// Açılıştaki bütçe limitleri (boş olabilir). Sonrasında bütçe `State`'te yaşar: Bütçe
+    /// ekranından düzenlendikçe değişir.
     pub budget: Budget,
+    /// Bütçe dosyasının yolu: Bütçe ekranı limitleri buraya yazar (yoksa oluşturur).
+    pub budget_path: PathBuf,
     /// Kenar çubuğunun altında gösterilen veritabanı adı (ör. `cuzdan.db`). Tam yol değil:
     /// dar sütuna sığmaz ve ekran görüntüsünde kullanıcı adını gösterir.
     pub database_label: String,
@@ -116,7 +121,7 @@ impl<R: Store> App<R> {
         // başkası da sahip. Durum kendi kopyasına sahip olmalı; kopya, kural sayısı kadar ve
         // açılışta bir kez (derlenmiş `Regex`'ler `Arc` içinde paylaşılır, yeniden derlenmez).
         let rules = Rules::new(config.rules.clone());
-        let (state, effect) = State::new(Local::now().date_naive(), rules);
+        let (state, effect) = State::new(Local::now().date_naive(), rules, config.budget.clone());
         let mut app = App {
             state,
             repo,
@@ -148,10 +153,14 @@ impl<R: Store> App<R> {
     fn perform(&mut self, effect: Effect) -> Task<Message> {
         match effect {
             Effect::None => Task::none(),
+            // [OGREN] `self.state.budget.clone()`: bütçe birkaç limitten (kategori adı + tutar) ibaret,
+            // kopyası ucuz. Arka plan görevi `'static` olmalı; durumdan ödünç (`&Budget`) alamaz,
+            // çünkü görev sürerken durum değişebilir (ör. limitler kaydedilir). Kopya, yüklemenin
+            // TEK bir bütçeyle tutarlı hesaplanmasını da garanti eder.
             Effect::Load(month) => Task::perform(
                 load_in_background(
                     Arc::clone(&self.repo),
-                    Arc::clone(&self.config),
+                    self.state.budget.clone(),
                     month,
                     self.state.today,
                 ),
@@ -239,6 +248,10 @@ impl<R: Store> App<R> {
                 }
                 Task::none()
             }
+            Effect::SaveBudget(changes) => Task::perform(
+                save_budget_in_background(self.config.budget_path.clone(), changes),
+                |result| Message::Budget(BudgetMessage::Saved(result)),
+            ),
         }
     }
 }
@@ -285,6 +298,25 @@ async fn prepare_in_background<R: Store>(
         })
     });
     (request, result)
+}
+
+/// Bütçe dosyasını arka planda yazar (`budget::save`). Depoya dokunmaz, kilit gerekmez.
+async fn save_budget_in_background(
+    path: PathBuf,
+    changes: Vec<LimitChange>,
+) -> Result<Budget, String> {
+    let joined = tokio::task::spawn_blocking(move || budget::save(&path, &changes)).await;
+    match joined {
+        Ok(Ok(budget)) => Ok(budget),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "bütçe dosyası yazılamadı");
+            Err(error.to_string())
+        }
+        Err(join_error) => {
+            tracing::error!(%join_error, "bütçe görevi çöktü");
+            Err(format!("görev çöktü: {join_error}"))
+        }
+    }
 }
 
 /// Önizlenen ekstreyi arka planda kaydeder (`import::commit`).
@@ -409,7 +441,7 @@ where
 // Rust `Send`/`Sync` trait'leriyle bunu derleme zamanında zorunlu kılar.
 async fn load_in_background<R: Store>(
     repo: Arc<Mutex<R>>,
-    config: Arc<GuiConfig>,
+    budget: Budget,
     month: Option<YearMonth>,
     today: NaiveDate,
 ) -> Result<Loaded, String> {
@@ -422,7 +454,7 @@ async fn load_in_background<R: Store>(
         let repo = repo
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        data::load(&*repo, &config.budget, month, today)
+        data::load(&*repo, &budget, month, today)
     })
     .await;
 
@@ -650,6 +682,7 @@ mod tests {
         .unwrap();
         Arc::new(GuiConfig {
             budget: Budget::default(),
+            budget_path: PathBuf::from("butce.toml"),
             database_label: "bellek".to_string(),
             rules: RuleSet::default(),
             rules_path: PathBuf::from("kurallar.toml"),
@@ -662,7 +695,7 @@ mod tests {
     async fn background_load_reads_through_the_port() {
         let repo = Arc::new(Mutex::new(InMemoryRepository::new()));
         let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
-        let loaded = load_in_background(repo, config(), None, today).await;
+        let loaded = load_in_background(repo, Budget::default(), None, today).await;
         assert_eq!(loaded, Ok(Loaded::Empty));
     }
 
