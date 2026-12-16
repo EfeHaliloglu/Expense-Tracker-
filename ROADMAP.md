@@ -32,7 +32,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M16b — Kurallar ekranı
 - [x] M17 — İçe aktarma akışı ve arka plan görevleri
 - [x] M18a — Bütçe ekranı ve limit düzenleme
-- [ ] M18b — Ayarlar, komut paleti, erişilebilirlik ve paketleme
+- [x] M18b — Ayarlar, komut paleti, erişilebilirlik ve paketleme
 
 ---
 
@@ -737,3 +737,8 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - GUI Bütçe (M18a): limit düzenlemesini geri almak (kayıttan önceki `butce.toml` metnini saklayıp `Ctrl+Z` ile geri yazmak; ADR 0026)
 - Bütçe tahmini (M18a): doğrusal tahmin yerine düzenli ödemeleri (kira, abonelik) ayıran ya da geçmiş ayların aynı gününe bakan bir model (ADR 0026)
 - `kurallar.toml`'u da `toml_edit` ile biçimi koruyarak düzenlemek (Kurallar ekranından düzenleme/silme için altyapı hazır, ADR 0026)
+- Windows kurulum paketi (MSI ya da `cargo-wix`/Inno Setup): başlat menüsü kısayolu, `config/*.toml` örneklerini `%APPDATA%\cuzdan`'a kopyalamak (M18b, ADR 0027)
+- `walleteria` için dosyaya günlük yazmak: konsolsuz ikilide `RUST_LOG` çıktısı görünmüyor (ADR 0027)
+- GUI erişilebilirlik: iced düğmelere klavye odağı verdiğinde `Tab` ile düğmeler arasında gezmek; şimdilik her eylem komut paletinden (M18b)
+- GUI Ayarlar: son kurların kendisini (USD, EUR…) göstermek; şu an yalnızca son kur tarihi (M18b)
+- GUI komut paleti: son kullanılan komutları üste almak, yazım hatasına dayanıklı (bulanık) arama

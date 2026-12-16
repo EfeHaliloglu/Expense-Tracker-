@@ -153,7 +153,7 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
   (bu ayın açıklamaları; `State.rule_counts`'ta önbellekte). `/` deneme kutusuna odaklanır, `Esc`
   temizler.
 
-## 7. Ayarlar (M18)
+## 7. Ayarlar (M18b)
 
 - Görünüm: tema (açık / koyu / sistem, küçük önizlemelerle).
 - Döviz kurları: son güncelleme, "Şimdi güncelle" (arka planda; düğme "Güncelleniyor…" olur,
@@ -162,6 +162,20 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
   değişkenleri anlatılır.
 - Dosyalar: veritabanı ve yapılandırma yolları, "Klasörü aç" / "Düzenle".
 - Klavye kısayolları tablosu.
+- **Uygulanan (M18b):**
+  - Sıra: Görünüm, Klavye kısayolları (`?` buraya getirir, ilk ekranda görünsün diye ikinci), Döviz
+    kurları, Bildirimler, Dosyalar.
+  - Tema kartları: her biri o paletle çizilmiş küçük bir pencere; Sistem yarı açık yarı koyu.
+    Seçili kart 2 px vurgu kenarı ve "seçili" yazısıyla.
+  - Kurlar: son kur tarihi ve "Şimdi güncelle" / süre + "İptal". **Örnek kurlar gösterilmiyor:**
+    durumda yalnızca son kur tarihi var; kurları ekrana getirmek yeni bir yükleme ister (Fikir Havuzu).
+  - Bildirimler: Telegram ayarlı / değil (ortam değişkenleri var mı); açma-kapama düğmesi yok,
+    çünkü bildirimleri arayüz değil `cuzdan servis` gönderiyor.
+  - Dosyalar: beş dosya (veritabanı, kurallar, bütçe, biçimler, arayüz) ve "Klasörü aç". "Düzenle"
+    yok: dosyayı hangi düzenleyicinin açacağı işletim sistemine bırakıldı (klasörden çift tıklama).
+- **Komut paleti (`Ctrl+K`, her ekranda):** pencerenin üstünde, üstten 96 px aşağıda 560 px genişlikte
+  bir kart; arama kutusu, uyan komutlar (en fazla 9 satır görünür, sağda kısayolu), altta
+  "↑ ↓ seç · Enter çalıştır · Esc kapat". Dışarı tıklamak kapatır.
 
 ## 8. İlk açılış
 

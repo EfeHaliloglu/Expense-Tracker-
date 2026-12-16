@@ -4,6 +4,23 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M18b
+
+### Eklendi
+- `walleteria` masaüstü uygulaması: çift tıklamayla konsol penceresi olmadan açılır, Gezgin'de kendi
+  ikonuyla görünür. `cuzdan gui` ile aynı bayrakları alır. Açılamazsa nedeni bir ileti kutusunda
+  yazar.
+- Ayarlar ekranı (`7`): tema (açık / koyu / sistem), klavye kısayolları listesi, kur güncelleme,
+  Telegram bildirimlerinin durumu, uygulamanın kullandığı dosyaların yolları ve "Klasörü aç".
+- Koyu tema. "Sistem" seçiliyse işletim sisteminin açık/koyu ayarı değişince uygulama da değişir.
+  Seçim `arayuz.toml`'a yazılır (`cuzdan gui --arayuz`).
+- Komut paleti (`Ctrl+K`): her eylem adıyla aranır; `↑` `↓` seçer, `Enter` çalıştırır, `Esc` kapatır.
+- `?` kısayol listesini açar; `↑` `↓` İşlemler tablosunda da satır seçer.
+
+### Değişti
+- Odaktaki giriş kutusunun kenarı 2 px (önceden yalnızca renk değişiyordu).
+- `cuzdan gui` veritabanının ve bütün yapılandırma dosyalarının yolunu Ayarlar ekranında gösterir.
+
 ## [Yayımlanmadı] — M18a
 
 ### Eklendi

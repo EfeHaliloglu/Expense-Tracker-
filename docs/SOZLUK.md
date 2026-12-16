@@ -200,3 +200,12 @@
 | doğrusal tahmin | linear projection | "Bu hızla giderse": şimdiye kadarki harcamayı geçen güne bölüp ayın uzunluğuyla çarpmak (bölme en sonda) | M18a |
 | ödüncü bölmek | borrow splitting | Aynı struct'ın farklı alanlarını aynı anda ayrı ayrı (biri `&`, biri `&mut`) ödünç almak; metot sınırından geçmez | M18a |
 | odak | focus | Klavye girdisinin hangi kutuya gittiği; iced'de `widget::Id` ve `operation::focus` / `focus_next` | M18a |
+| koşullu derleme | conditional compilation (`#[cfg]`, `#[cfg_attr]`) | Bir öğeyi yalnızca koşul (işletim sistemi, release/debug) tutarsa derlemek ya da bir özniteliği yalnızca o zaman uygulamak | M18b |
+| alt sistem | subsystem (`windows_subsystem`) | Windows `.exe` başlığındaki alan: `console` konsol penceresi açar, `windows` açmaz | M18b |
+| derleme betiği | build script (`build.rs`) | Cargo'nun paketten önce derleyip çalıştırdığı program; `cargo::` satırlarıyla Cargo'ya bilgi verir | M18b |
+| kütüphane hedefi / ikili hedef | library target / binary target | Bir paketin `src/lib.rs`'i ve `src/main.rs`, `src/bin/*.rs` ikilileri; ikililer kütüphaneyi paket adıyla kullanır | M18b |
+| kontrast oranı | contrast ratio | İki rengin bağıl parlaklıklarından hesaplanan 1–21 arası oran; metin için en az 4,5 (WCAG AA) | M18b |
+| odak göstergesi | focus indicator | Klavye odağının hangi öğede olduğunu gösteren işaret (burada 2 px vurgu renkli kenar) | M18b |
+| komut paleti | command palette | Uygulamanın eylemlerini adıyla aranıp çalıştırılabilir kılan arama kutusu (`Ctrl+K`) | M18b |
+| katman | layer / overlay (`stack`) | Ekranın üstüne çizilen ikinci bir widget ağacı; `opaque` fare olaylarının alta geçmesini önler | M18b |
+| küçük-sonlu | little-endian | Çok baytlı bir sayıyı en düşük baytı önce gelecek şekilde yazmak (`to_le_bytes`) | M18b |

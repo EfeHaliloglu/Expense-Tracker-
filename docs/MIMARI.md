@@ -574,6 +574,49 @@ flowchart LR
   `butce-limit-N`. `Tab` / `Shift+Tab` her ekranda `focus_next` / `focus_previous`.
 - `cuzdan-core` yeni bağımlılık: `toml_edit`. `cuzdan gui --butce` artık yazılan dosyadır.
 
+## M18b: Ayarlar, komut paleti, erişilebilirlik ve paketleme
+
+Masaüstü artık kendi ikilisiyle açılıyor. `cuzdan-cli` paketi bir kütüphane ve iki ikili: komut
+satırı (`cuzdan`) ve konsolsuz masaüstü (`walleteria`). Gerekçe: ADR 0027.
+
+```mermaid
+flowchart LR
+    subgraph CLI["cuzdan-cli paketi"]
+        MAIN["cuzdan (main.rs)<br/>konsol"]
+        WAL["walleteria (bin/walleteria.rs)<br/>release: windows_subsystem"]
+        LIB["lib: paths · setup · desktop<br/>GuiArgs, run_gui"]
+        BUILD["build.rs + walleteria.rc<br/>(embed-resource: .exe ikonu)"]
+    end
+    subgraph GUI["cuzdan-gui"]
+        SET["settings<br/>arayuz.toml (toml_edit)"]
+        CMD["commands<br/>Command, search, SHORTCUTS"]
+        ST["State: theme, system_dark, commands"]
+        APP["app: system::theme_changes,<br/>event::listen_with (Esc)"]
+        VIEW["view: stack[pencere, palet]<br/>view::settings"]
+    end
+    MAIN -->|"gui"| LIB
+    WAL --> LIB
+    LIB -->|"GuiConfig"| APP
+    APP --> ST
+    ST --> CMD
+    ST -->|"Effect::SaveTheme"| SET
+    ST --> VIEW
+    WAL -.->|"açılış hatası"| DLG["rfd::MessageDialog"]
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `cuzdan-gui::settings` | tema seçimi, `arayuz.toml` okuma/yazma, Ayarlar'daki dosya listesi | hayır |
+| `cuzdan-gui::files` | güvenli dosya değiştirme (M18a'dan), klasörü dosya yöneticisinde açmak | hayır |
+| `cuzdan-gui::commands` | komutlar, arama, paletin durum makinesi, kısayol listesi | hayır |
+| `view::commands`, `view::settings` | palet katmanı, Ayarlar ekranı | evet |
+| `cuzdan-cli::desktop` / `setup` / `paths` | iki ikilinin ortak açılış kodu | hayır |
+
+- `GuiConfig` yeni alanlar: `database_path`, `formats_path`, `settings`, `settings_path`,
+  `telegram_configured` (yalnızca "var mı", değer değil).
+- `icon::ico`: SVG'den `.ico` (BMP görüntülü); `--example ikon` dosyaya yazar.
+- Yer tutucu ekran (`placeholder`, `Screen::planned_stage`) kalktı: her ekran yapıldı.
+
 ### Görünen ad
 
 Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam

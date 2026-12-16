@@ -25,6 +25,7 @@ cargo run -- kur goster
 cargo run -- servis          # arka plan: kur yenileme + bütçe uyarısı + bildirim (Ctrl+C ile durur)
 cargo run -- tui        # etkileşimli arayüz (gerçek bir terminal gerekir)
 cargo run -- gui        # masaüstü arayüzü (veritabanı yoksa ilk açılış ekranı)
+cargo run --bin walleteria   # aynı arayüz, ayrı ikili; release derlemesi konsolsuz açılır
 CUZDAN_API_KEY=gizli cargo run -- api   # HTTP API, http://127.0.0.1:3000
 cargo test
 ```
@@ -34,6 +35,8 @@ cargo test
 Ölçüm: `cargo bench -p cuzdan-core` (ve `-p cuzdan-import`, `-p cuzdan-store`). Yolları: depo klasörü dışında çalıştırırsan yapılandırma ve veritabanı işletim sisteminin standart klasörüne bakar (Windows `%APPDATA%\cuzdan`, Linux `~/.config/cuzdan` ve `~/.local/share/cuzdan`); `config/*.toml` dosyalarını oraya kopyala ya da `--ayarlar`/`--kurallar`/`--butce`/`--db` ile yol ver. Sürümler: `CHANGELOG.md`.
 
 Hata ayıklamak için `RUST_LOG=debug cargo run -- ice-aktar ...` (günlük stderr'e yazılır).
+
+Masaüstü uygulaması: `cargo build --release -p cuzdan-cli` sonrası `target/release/walleteria.exe` çift tıklamayla açılır (konsol penceresi yok). Depo dışından açıldığında dosyalarını `%APPDATA%\cuzdan` altında arar; Ayarlar ekranı (`7`) hangi dosyaları kullandığını ve klasörlerini gösterir. `Ctrl+K` her eylemi adıyla bulur, `?` bütün kısayolları listeler.
 
 ## Yapı
 
