@@ -385,11 +385,19 @@ pub fn input(
             text_input::Status::Hovered => palette.secondary,
             text_input::Status::Active | text_input::Status::Disabled => palette.rule,
         };
+        // [TASARIM] Odak göstergesi (M18b, erişilebilirlik): odaktaki kutunun kenarı vurgu
+        // renginde VE 2 px. Yalnızca renk değişimi (1 px gri → 1 px mavi) renk körlüğünde ya da
+        // düşük parlaklıkta kaçırılabilir; kalınlık ikinci bir ipucu (WCAG 2.4.11/2.4.13).
+        let width = if matches!(status, text_input::Status::Focused { .. }) {
+            2.0
+        } else {
+            1.0
+        };
         text_input::Style {
             background: Background::Color(palette.surface),
             border: Border::default()
                 .rounded(radius::CONTROL)
-                .width(1)
+                .width(width)
                 .color(border_color),
             icon: palette.tertiary,
             placeholder: palette.tertiary,
@@ -547,6 +555,106 @@ pub fn badge(text: Color, background: Color) -> impl Fn(&Theme) -> container::St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // [OGREN] Burada `f32` kullanmak doğru: kontrast oranı bir ÖLÇÜM, para değil; yuvarlama hatası
+    // 4,5 eşiğinin yanında önemsiz. "Para için asla f64" kuralı tam sayı kuruşu korumak içindir.
+    /// WCAG 2 bağıl parlaklığı (relative luminance): sRGB kanalları doğrusal ışığa çevrilip
+    /// gözün duyarlılığıyla (yeşil en çok) ağırlıklandırılır.
+    fn luminance(color: Color) -> f32 {
+        let linear = |channel: f32| {
+            if channel <= 0.039_28 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    /// İki rengin kontrast oranı: 1 (aynı) ile 21 (siyah-beyaz) arası.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (light, dark) = {
+            let (x, y) = (luminance(a), luminance(b));
+            if x > y { (x, y) } else { (y, x) }
+        };
+        (light + 0.05) / (dark + 0.05)
+    }
+
+    fn both_themes() -> [(&'static str, Palette); 2] {
+        [("açık", LIGHT), ("koyu", DARK)]
+    }
+
+    #[test]
+    fn contrast_formula_matches_the_known_extremes() {
+        assert!((contrast(Color::BLACK, Color::WHITE) - 21.0).abs() < 0.01);
+        assert!((contrast(LIGHT.ink, LIGHT.ink) - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn text_colors_reach_wcag_aa_on_every_background_they_are_used_on() {
+        // Metin için 4,5:1 (WCAG AA). Zeminler: pencere, giriş kutusu, kenar çubuğu, seçili satır.
+        for (name, palette) in both_themes() {
+            let texts = [
+                ("murekkep", palette.ink),
+                ("ikincil", palette.secondary),
+                ("ucuncul", palette.tertiary),
+                ("vurgu", palette.accent),
+                ("gelir", palette.income),
+                ("uyari", palette.warning),
+                ("asim", palette.danger),
+            ];
+            let grounds = [
+                ("zemin", palette.background),
+                ("yuzey", palette.surface),
+                ("kenar", palette.sidebar),
+            ];
+            for (text_name, text) in texts {
+                for (ground_name, ground) in grounds {
+                    let ratio = contrast(text, ground);
+                    assert!(
+                        ratio >= 4.5,
+                        "{name}: {text_name} / {ground_name} = {ratio:.2}"
+                    );
+                }
+            }
+            for (pair, text, ground) in [
+                ("vurgu_ustu / vurgu", palette.on_accent, palette.accent),
+                (
+                    "uyari / uyari_zemin",
+                    palette.warning,
+                    palette.warning_background,
+                ),
+                (
+                    "asim / asim_zemin",
+                    palette.danger,
+                    palette.danger_background,
+                ),
+                ("murekkep / secili", palette.ink, palette.selected),
+            ] {
+                let ratio = contrast(text, ground);
+                assert!(ratio >= 4.5, "{name}: {pair} = {ratio:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn chart_marks_and_the_focus_ring_reach_three_to_one() {
+        // Grafik işaretleri ve odak halkası için 3:1 (WCAG 1.4.11, metin dışı kontrast).
+        for (name, palette) in both_themes() {
+            for (index, color) in palette.categories.iter().enumerate() {
+                let ratio = contrast(*color, palette.background);
+                assert!(ratio >= 3.0, "{name}: kategori {index} = {ratio:.2}");
+            }
+            for (mark, color, ground) in [
+                ("uyari_dolgu", palette.warning_fill, palette.background),
+                ("odak (vurgu) / yuzey", palette.accent, palette.surface),
+                ("asim kenarı / yuzey", palette.danger, palette.surface),
+            ] {
+                let ratio = contrast(color, ground);
+                assert!(ratio >= 3.0, "{name}: {mark} = {ratio:.2}");
+            }
+        }
+    }
 
     #[test]
     fn hex_colors_match_the_design_document() {
