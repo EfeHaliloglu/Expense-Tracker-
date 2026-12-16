@@ -13,7 +13,8 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
 - **Üst çubuk** (56 px): ekran adı, ay seçici (`←`/`→`; gelecek aya geçilemez), arama/komut
   düğmesi (`Ctrl+K`), birincil eylem (çoğu ekranda "İçe aktar").
 - **Seçili ay** bütün ekranlarda ortaktır; bir ekranda ay değişince diğerleri de değişir.
-- **Bildirim balonu** (toast) sol altta 5 sn durur, "Geri al" bağlantısı taşıyabilir.
+- **Bildirim** (toast) üst çubuğun altında bir şerit (M16a); bilgi bildirimleri 5 sn sonra
+  kapanır, hatalar kapatılana kadar durur. "Geri al" bağlantısı taşıyabilir.
 
 ## 1. Özet (M14)
 
@@ -90,17 +91,24 @@ nereden geldiğini (ya da hangi aşamada eklenmesi gerektiğini) söyler. Ekranl
 
 **Amaç:** Ekstreyi güvenle, ne olacağını görerek içeri almak.
 
-- Adım 1 **Dosya:** sürükle-bırak alanı + "Dosya seç…" (`Ctrl+O`), desteklenen biçimler; altında
-  son içe aktarmalar.
-- Adım 2 **Önizleme:** dosya adı, boyutu, çözülen kodlama; algılanan biçim (değiştirilebilir).
-  Özet şeridi: kaydedilecek, zaten kayıtlı (parmak izi aynı), hatalı satır, kategorisiz kalacak.
-  Hatalı satırlar ham hâli ve Türkçe nedeniyle. İlk satırlar tablosu (durum sütunuyla).
-  "N işlemi kaydet" / "Vazgeç" (vazgeçince veritabanı değişmez).
+- Adım 1 **Dosya:** sürükle-bırak alanı + "Dosya seç…" (`Ctrl+O`, her ekranda çalışır), tanımlı
+  biçimlerin listesi; altında bu oturumda içe aktarılanlar. Dosya her ekranda pencereye
+  bırakılabilir, ekran kendiliğinden açılır.
+- Adım 2 **Önizleme:** dosya adı, boyutu, biçimin ayrıntısı (ayırıcı, kodlama, tarih biçimi);
+  algılanan biçim (listeden değiştirilebilir, dosya yeniden okunur). Özet şeridi: kaydedilecek,
+  zaten kayıtlı (parmak izi aynı), hatalı satır, kategorisiz kalacak. Okunamayan satırlar satır
+  numarası ve Türkçe nedeniyle. İşlem tablosu durum sütunuyla ("Yeni" / "Zaten kayıtlı").
+  "N işlemi kaydet" (`Enter`) / "Vazgeç" (`Esc`; vazgeçince veritabanı değişmez). Yeni işlem
+  yoksa kaydet düğmesi pasif, yanında "hepsi zaten kayıtlı" cümlesi.
 - Adım 3 **Bitti:** sonuç cümlesi; "Kategorisiz işlemleri sınıflandır", "Özete git", "Başka dosya".
-- **Durumlar:** Biçim tanınmadı → biçim seçtiren hata; dosya 10 MiB'den büyük → reddedilir;
-  yabancı para ve kur yok → "Önce kurları güncelle" ve Ayarlar'a bağlantı.
-- **Veri:** `cuzdan-import` kayıt defteri ve algılama (M06), parmak izi (M04). Kaydetmeden
-  "zaten kayıtlı" saymak için depoda parmak izi sorgusu gerekir (M17).
+- **Durumlar:** Biçim tanınmadı → biçim seçtiren hata; dosya 10 MiB'den büyük → okunmadan
+  reddedilir; yabancı para ve kur yok → hatanın yanında "Kurları güncelle" (kurlar gelince dosya
+  kendiliğinden yeniden okunur; Ayarlar ekranı M18'de).
+- **Kurlar:** kenar çubuğunun altındaki kur satırı: son kur tarihi ve "Güncelle"; sürerken
+  "Kurlar… N sn" ve "İptal". Hata bildirimi kapatılana kadar durur; bilgi bildirimleri 5 sn.
+- **Veri:** `cuzdan-import` kayıt defteri ve algılama (M06), parmak izi (M04),
+  `TransactionRepository::already_saved` (kaydetmeden "zaten kayıtlı", M17). İki aşamalı onay ve
+  iptal: ADR 0025.
 
 ## 5. Bütçe (M18)
 

@@ -188,3 +188,9 @@
 | tembel yineleyici | lazy iterator | Öğesi istenene (`next`) kadar hiçbir şey hesaplamayan yineleyici; `explain` ilk eşleşmede durur | M16b |
 | gölgelenen kural | shadowed rule | Eşleşen ama önündeki bir kural kazandığı için kategori veremeyen kural ("eşleşirdi, sırası gelmedi") | M16b |
 | gizli tip yakalama | RPIT lifetime capture | `impl Trait` dönüşünün hangi ömürlere bağlı olduğu; edition 2024'te hepsi, 2021'de yalnızca sınırda adı geçenler | M16b |
+| iki aşamalı onay | two-phase confirmation | Önce yan etkisiz önizleme, kullanıcı onaylayınca asıl yazma; vazgeçmek hiçbir şeyi geri almayı gerektirmez | M17 |
+| kapsayıcı implementasyon | blanket implementation | `impl<T: A + B> C for T {}`: sınırları sağlayan her tipe bir trait'i kendiliğinden vermek; trait takma adı yerine | M17 |
+| future'ı bırakmak (iptal) | dropping a future / abort | Future'ı bir daha yoklamamak; Rust'ta her `.await` kendiliğinden bir iptal noktasıdır (`Task::abortable`) | M17 |
+| yarış durumu | race condition | Sonucun işlerin hangi sırada bittiğine bağlı olması; geç gelen eski bir sonucun yenisinin yerine geçmesi gibi | M17 |
+| dosya seçici | file dialog | İşletim sisteminin "Aç" penceresi (`rfd::AsyncFileDialog`) | M17 |
+| sürükle-bırak | drag and drop | Dosyanın pencereye bırakılması; iced'de `window::Event::FileDropped` | M17 |

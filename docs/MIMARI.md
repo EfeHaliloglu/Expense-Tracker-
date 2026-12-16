@@ -489,6 +489,48 @@ flowchart LR
 - Çekirdeğe eklenen: `RuleSet::trace` / `Trace` / `RankedMatch`, `win_counts`, `rules()`,
   `Matcher::kind` / `patterns`. `explain` artık `matching` üzerine kurulu.
 
+## M17: İçe aktarma akışı ve arka plan görevleri
+
+Arayüz ilk kez dışarıdan gelen bir dosyayı yazıyor. Okuma ve yazma ayrı: `import::prepare` depoyu
+yalnızca okur (`&R`), `import::commit` kaydeder. Uzun işler (okuma, kayıt, kur indirme) arka planda
+çalışır; ekranın durumu saf bir durum makinesi (`import::update`). Gerekçe: ADR 0025.
+
+```mermaid
+flowchart LR
+    subgraph IN["Olaylar"]
+        DROP["window::events<br/>FileDropped"]
+        KEY["Ctrl+O"]
+        CLOCK["time::every(1 sn)<br/>yalnızca needs_clock"]
+    end
+    subgraph GUI["cuzdan-gui"]
+        ST["import::update<br/>Choose → Reading → Preview → Saving → Done"]
+        APP["app::perform"]
+    end
+    DROP --> ST
+    KEY -->|"rfd::AsyncFileDialog"| ST
+    ST -->|"Effect::PrepareImport"| APP
+    APP -->|"spawn_blocking"| PREP["import::prepare (&R)<br/>FormatRegistry → parse → convert_statement<br/>→ categorize_all → already_saved"]
+    PREP -->|"(istek, Arc&lt;ImportPreview&gt;)"| ST
+    ST -->|"Enter: Effect::SaveImport"| COMMIT["import::commit (&mut R)<br/>save_many"]
+    APP -->|"Task::abortable"| RATES["TcmbClient::fetch (async)<br/>→ save_rates"]
+    CLOCK --> STATE["State: RatesJob, Notice"]
+    RATES -->|"RatesUpdated"| STATE
+```
+
+| Modül | Sorumluluk | iced'i bilir mi? |
+|---|---|---|
+| `import` | dosyayı okumak (10 MiB sınırı), önizleme, kayıt; ekranın durum makinesi | hayır |
+| `rates` | kur işinin durumu (`RatesJob`), sonuç özeti, hata metni | hayır |
+| `view::import` | Dosya / Önizleme / Bitti adımları | evet |
+
+- `app::Store`: `TransactionRepository + RateStore + Send + 'static` için üst trait ve kapsayıcı
+  implementasyon; arayüzün bütün arka plan fonksiyonları `R: Store` alır.
+- Çekirdeğe eklenen: `TransactionRepository::already_saved`. `cuzdan-import`: `FormatRegistry`
+  için elle `Debug`.
+- `cuzdan-gui` artık `cuzdan-import` ve `cuzdan-worker`'a bağımlı (aynı okuma ve kur kodu, CLI ile
+  ortak). Bağımlılık yönü değişmedi: ikisi de çekirdeğe bağımlı, arayüze değil.
+- `cuzdan gui` veritabanını oluşturur, `--ayarlar` (biçimler) ve `--kur-adresi` alır.
+
 ### Görünen ad
 
 Kullanıcıya görünen ad **Walleteria** (`app::APP_NAME`); kod adı `cuzdan` (crate'ler, komut, ortam

@@ -4,6 +4,24 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/), sürümleme: [
 Proje bir öğrenme projesidir; her aşama bir `mXX` git etiketidir. Sürüm numarası aşamalarla değil, kullanıcıya
 görünen davranışla artar.
 
+## [Yayımlanmadı] — M17
+
+### Eklendi
+- Masaüstü İçe aktar ekranı: ekstreyi pencereye sürükleyip bırakmak ya da "Dosya seç…"
+  (`Ctrl+O`, her ekranda). Önizleme: algılanan biçim (değiştirilebilir), kaydedilecek / zaten
+  kayıtlı / hatalı satır / kategorisiz kalacak sayıları, okunamayan satırlar ve nedenleri, işlem
+  tablosu. `Enter` kaydeder, `Esc` vazgeçer; vazgeçince veritabanı değişmez.
+- Kenar çubuğunda kur satırı: son kur tarihi, "Güncelle" ile TCMB kurlarını arka planda indirmek,
+  süreyi görmek ve "İptal". Ağ yoksa ne yapılacağını söyleyen bir hata gösterilir.
+- Yabancı para ekstresinde kur yoksa önizleme "Kurları güncelle" sunar; kurlar gelince dosya
+  yeniden okunur.
+- `cuzdan gui --ayarlar <bicimler.toml>` ve `--kur-adresi <url>`.
+
+### Değişti
+- `cuzdan gui` veritabanı dosyası yoksa onu oluşturur (önceden bellekte boş bir depo açıyordu;
+  içe aktarılanlar kaybolurdu).
+- Bilgi bildirimleri 5 sn sonra kendiliğinden kapanır; hata bildirimleri kapatılana kadar durur.
+
 ## [Yayımlanmadı] — M16b
 
 ### Eklendi

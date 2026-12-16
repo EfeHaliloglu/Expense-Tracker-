@@ -30,7 +30,7 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M15 — İşlemler tablosu
 - [x] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
 - [x] M16b — Kurallar ekranı
-- [ ] M17 — İçe aktarma akışı ve arka plan görevleri
+- [x] M17 — İçe aktarma akışı ve arka plan görevleri
 - [ ] M18 — Bütçe, ayarlar ve son cila
 
 ---
@@ -725,3 +725,5 @@ _Claude Code kapsam dışı kalan fikirleri buraya ekler. Ben seçersem bir aşa
 - GUI Kategorisiz: kalıp kutusuna klavyeyle odaklanma kısayolu (`Tab` ya da `/`); şu an fareyle
 - GUI Kurallar: ekrandan kural düzenleme, silme ve sıra/öncelik değiştirme (`kurallar.toml`'u bütünüyle yeniden yazan, geri alınabilir bir model ister; M16a'nın sona ekle/kes modeli yetmez, ADR 0024)
 - GUI Kurallar: gölgelenen kuralları bütün geçmişe göre bulmak (yalnızca bu ay değil) ve "hiç eşleşemez" kuralları statik olarak tespit etmek (ör. aynı kalıplı daha yüksek öncelikli kural)
+- GUI İçe aktar (M17): bir içe aktarmayı geri almak (o dosyadan gelen işlemleri topluca silmek; işlemle birlikte içe aktarma kimliğini saklamak gerekir)
+- GUI İçe aktar (M17): kalıcı "son içe aktarmalar" listesi (şu an yalnızca bu oturum)
