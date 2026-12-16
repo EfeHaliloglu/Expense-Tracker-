@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 // [OGREN] `mod inbox;` bir DOSYA modülünün içinde: Rust 2018'den beri `view.rs`'in alt modülleri
 // `view/` klasöründe durabilir (`src/view/inbox.rs`); eski `view/mod.rs` düzenine gerek yok.
+mod budget;
 mod import;
 mod inbox;
 mod rules;
@@ -472,6 +473,13 @@ fn body<'a>(
         (Data::Ready { snapshot, .. }, Screen::Summary) => {
             summary(state, snapshot, caches, palette)
         }
+        (Data::Ready { snapshot, .. }, Screen::Budget) => budget::screen(
+            snapshot,
+            &state.rules,
+            &state.budget_edit,
+            &config.budget_path,
+            palette,
+        ),
         (Data::Ready { .. }, screen) => placeholder(screen, palette),
     };
     scrollable(
@@ -884,7 +892,7 @@ fn budget(snapshot: &Snapshot, palette: Palette) -> Element<'_, Message> {
     if snapshot.budget.is_empty() {
         rows = rows.push(
             container(note(
-                "Limit yok. config/butce.toml dosyasına [[limit]] ekleyebilirsin.".to_string(),
+                "Limit yok. Bütçe ekranından (4) limit ekleyebilirsin.".to_string(),
                 palette,
             ))
             .padding(Padding::from([10.0, 0.0])),
@@ -1040,6 +1048,11 @@ fn top_expenses(report: &MonthlyReport, palette: Palette) -> Element<'_, Message
 
 /// Arama kutusunun kimliği: `/` tuşu odağı buraya verir (`Effect::FocusSearch`).
 pub const SEARCH_ID: &str = "islemler-arama";
+
+/// Bütçe ekranında `index`. satırın limit kutusunun kimliği (odaklanmak için).
+pub fn budget_limit_id(index: usize) -> iced::widget::Id {
+    iced::widget::Id::from(format!("butce-limit-{index}"))
+}
 /// Tablonun kaydırma alanının kimliği: `j`/`k` seçimi görünür tutmak için kaydırır.
 pub const TABLE_ID: &str = "islemler-tablo";
 

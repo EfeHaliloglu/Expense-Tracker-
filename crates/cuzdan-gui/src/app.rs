@@ -20,6 +20,7 @@ use cuzdan_worker::retry::RetryPolicy;
 use cuzdan_worker::tcmb::{RateProvider, TcmbClient};
 use iced::keyboard::{self, Key, key::Named};
 use iced::task;
+use iced::widget::Id;
 use iced::widget::operation::{self, AbsoluteOffset};
 use iced::{Size, Subscription, Task, Theme, window};
 use thiserror::Error;
@@ -170,12 +171,18 @@ impl<R: Store> App<R> {
             // durumudur; `State`'te değil iced'in widget ağacında yaşar. Onlara bir kimlikle
             // (`Id`) ulaşılır ve istek bir `Task` olarak verilir. Böylece `update` saf kalır:
             // yalnızca "şuraya kaydır" der, kaydırmayı çerçeve yapar.
+            // [OGREN] `widget::Id`: sabit kutular `&'static str` ile (`Id::new`), tablo satırları gibi
+            // SAYISI çalışma zamanında belli olanlar `String`'den (`Id::from(format!(..))`) kurulur.
+            // `Cow<'static, str>` sayesinde ikisi aynı tipte: ödünç ya da sahipli metin.
             Effect::Focus(target) => operation::focus(match target {
-                FocusTarget::Search => view::SEARCH_ID,
-                FocusTarget::NewCategory => view::NEW_CATEGORY_ID,
-                FocusTarget::Pattern => view::PATTERN_ID,
-                FocusTarget::Probe => view::PROBE_ID,
+                FocusTarget::Search => Id::new(view::SEARCH_ID),
+                FocusTarget::NewCategory => Id::new(view::NEW_CATEGORY_ID),
+                FocusTarget::Pattern => Id::new(view::PATTERN_ID),
+                FocusTarget::Probe => Id::new(view::PROBE_ID),
+                FocusTarget::BudgetLimit(index) => view::budget_limit_id(index),
             }),
+            Effect::FocusNext => operation::focus_next(),
+            Effect::FocusPrevious => operation::focus_previous(),
             Effect::ScrollTableTo(y) => operation::scroll_to(
                 view::TABLE_ID,
                 // `x: None`: yatay konuma dokunma.
@@ -507,6 +514,7 @@ fn map_window((_id, event): (window::Id, window::Event)) -> Option<Message> {
 ///
 /// `Ctrl+Z` geri alır, `Ctrl+1`–`7` her ekranda ekran seçer. Değiştiricisiz rakamlar
 /// `Message::Digit` olur: Kategorisiz ekranında kategori, başka ekranlarda ekran seçer.
+/// `Tab` / `Shift+Tab` giriş kutuları arasında gezer.
 fn map_key(event: keyboard::Event) -> Option<Message> {
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
         return None;
@@ -533,6 +541,9 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
     // de kutu odaktayken kutunun kendisi tarafından yakalanır (odaktan çıkar); aramayı temizlemek
     // için ikinci bir `Esc` gerekir.
     match key {
+        // `Tab` kutuların içinde de buraya gelir: `text_input` onu yakalamaz.
+        Key::Named(Named::Tab) if modifiers.shift() => Some(Message::FocusPrevious),
+        Key::Named(Named::Tab) => Some(Message::FocusNext),
         Key::Named(Named::ArrowLeft) => Some(Message::PreviousMonth),
         Key::Named(Named::ArrowRight) => Some(Message::NextMonth),
         Key::Named(Named::Enter) => Some(Message::Enter),
@@ -542,6 +553,7 @@ fn map_key(event: keyboard::Event) -> Option<Message> {
             "k" => Some(Message::SelectPrevious),
             "/" => Some(Message::FocusSearch),
             "s" | "S" => Some(Message::Inbox(InboxMessage::Skip)),
+            "e" | "E" => Some(Message::StartEditing),
             other => other.parse::<usize>().ok().map(Message::Digit),
         },
         _ => None,
@@ -619,6 +631,14 @@ mod tests {
         ));
         let left = press(Key::Named(Named::ArrowLeft), Modifiers::empty());
         assert!(matches!(map_key(left), Some(Message::PreviousMonth)));
+    }
+
+    #[test]
+    fn tab_moves_the_focus_both_ways() {
+        let tab = press(Key::Named(Named::Tab), Modifiers::empty());
+        assert!(matches!(map_key(tab), Some(Message::FocusNext)));
+        let shift_tab = press(Key::Named(Named::Tab), Modifiers::SHIFT);
+        assert!(matches!(map_key(shift_tab), Some(Message::FocusPrevious)));
     }
 
     #[test]

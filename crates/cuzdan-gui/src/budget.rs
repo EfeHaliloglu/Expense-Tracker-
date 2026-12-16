@@ -64,7 +64,10 @@ pub fn rows<'a>(snapshot: &'a Snapshot, rules: &'a RuleSet) -> Vec<BudgetRow<'a>
 
     let reported = snapshot.report.categories.iter().map(|line| &line.category);
     for category in reported.chain(rules.categories()) {
-        if rows.iter().any(|row| row.category == category) {
+        // [DIKKAT] Rapor kategorisiz harcamaları `Diğer` adı altında toplar (`Category::other`).
+        // Ona limit önermek anlamsız: çaresi limit değil, Kategorisiz kutusu. (Dosyada `Diğer`
+        // için elle yazılmış bir limit varsa yukarıda, limitliler arasında yine görünür.)
+        if category.is_other() || rows.iter().any(|row| row.category == category) {
             continue;
         }
         rows.push(BudgetRow {
@@ -189,8 +192,10 @@ impl BudgetState {
 /// Bütçe ekranının mesajları.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BudgetMessage {
-    /// "Limitleri düzenle" ya da "Limit ekle".
+    /// "Limitleri düzenle": düzenlemeyi başlat, ilk kutuya odaklan.
     Edit,
+    /// Limitsiz bir satırdaki "Limit ekle": düzenlemeyi başlat, o satırın kutusuna odaklan.
+    AddLimit(usize),
     /// Bir kutunun metni değişti (satır sırası, yeni metin).
     Input(usize, String),
     /// "Kaydet" (`Enter`).
@@ -206,6 +211,8 @@ pub enum BudgetMessage {
 pub enum Outcome {
     /// Bir şey yapma.
     Nothing,
+    /// Bu sıradaki kutuya odaklan (klavyeyle hemen yazılabilsin).
+    Focus(usize),
     /// Değişiklikleri dosyaya yaz.
     Save(Vec<LimitChange>),
     /// Kayıt bitti: bütçe değişti, veri yeniden yüklenmeli.
@@ -217,12 +224,8 @@ pub enum Outcome {
 /// Bir mesajı işler. `rows`, düzenleme başlarken kutuları kurmak için tablonun o anki satırları.
 pub fn update(state: &mut BudgetState, message: BudgetMessage, rows: &[BudgetRow<'_>]) -> Outcome {
     match message {
-        BudgetMessage::Edit => {
-            if state.inputs.is_none() {
-                state.inputs = Some(rows.iter().map(input_for).collect());
-            }
-            Outcome::Nothing
-        }
+        BudgetMessage::Edit => start(state, rows, 0),
+        BudgetMessage::AddLimit(index) => start(state, rows, index),
         BudgetMessage::Input(index, text) => {
             if let Some(input) = state
                 .inputs
@@ -262,6 +265,17 @@ pub fn update(state: &mut BudgetState, message: BudgetMessage, rows: &[BudgetRow
             state.saving = false;
             Outcome::SaveFailed(error)
         }
+    }
+}
+
+fn start(state: &mut BudgetState, rows: &[BudgetRow<'_>], focus: usize) -> Outcome {
+    if state.inputs.is_none() {
+        state.inputs = Some(rows.iter().map(input_for).collect());
+    }
+    if focus < rows.len() {
+        Outcome::Focus(focus)
+    } else {
+        Outcome::Nothing
     }
 }
 
@@ -380,6 +394,7 @@ mod tests {
             spend(2, 3, 5_000, "Ulaşım"),
             spend(3, 4, 20_000, "Giyim"),
             spend(4, 5, 1_000, "Kitap"),
+            spend(5, 6, 9_000, "Diğer"),
         ])
         .unwrap();
         let limits = Budget::from_toml_str(
@@ -402,6 +417,7 @@ mod tests {
         let names: Vec<&str> = rows.iter().map(|row| row.category.name()).collect();
         // Limitliler en riskli önce (Market %60, Ulaşım %6,25); sonra bu ay harcananlar
         // büyükten küçüğe; sonra yalnızca kurallarda geçen Sağlık (Giyim ikinci kez yazılmaz).
+        // Kategorisizlerin toplandığı `Diğer`e limit önerilmez.
         assert_eq!(names, ["Market", "Ulaşım", "Giyim", "Kitap", "Sağlık"]);
 
         // Market: 15 günde 600,00 → 31 günde 1.240,00: limiti (1.000,00) aşar.
@@ -444,7 +460,10 @@ mod tests {
             },
         ];
         let mut state = BudgetState::default();
-        update(&mut state, BudgetMessage::Edit, &rows);
+        assert_eq!(
+            update(&mut state, BudgetMessage::AddLimit(1), &rows),
+            Outcome::Focus(1)
+        );
         let texts: Vec<(&str, &str)> = state
             .inputs
             .as_ref()

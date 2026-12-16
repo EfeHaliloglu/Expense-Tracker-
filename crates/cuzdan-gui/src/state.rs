@@ -223,6 +223,8 @@ pub enum FocusTarget {
     Pattern,
     /// Kurallar: "Bir açıklama dene" kutusu.
     Probe,
+    /// Bütçe: bu sıradaki satırın limit kutusu.
+    BudgetLimit(usize),
 }
 
 /// Uygulamanın verisinin o anki hâli.
@@ -317,6 +319,12 @@ pub enum Message {
     Tick,
     /// Bütçe ekranının mesajları.
     Budget(BudgetMessage),
+    /// `E`: Bütçe ekranında limitleri düzenlemeye başla (başka ekranlarda bir şey yapmaz).
+    StartEditing,
+    /// `Tab`: sonraki giriş kutusuna geç.
+    FocusNext,
+    /// `Shift+Tab`: önceki giriş kutusuna geç.
+    FocusPrevious,
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
@@ -356,6 +364,10 @@ pub enum Effect {
     CancelRates,
     /// Bütçe limitlerini `butce.toml`'a yaz.
     SaveBudget(Vec<LimitChange>),
+    /// Odağı sonraki giriş kutusuna taşı.
+    FocusNext,
+    /// Odağı önceki giriş kutusuna taşı.
+    FocusPrevious,
 }
 
 /// İşlemler ekranının durumu: kullanıcının SEÇTİKLERİ. Süzülmüş liste burada değil, her seferinde
@@ -736,6 +748,12 @@ impl State {
             }
             Message::RatesUpdated(result) => self.rates_updated(result),
             Message::Budget(message) => self.update_budget(message),
+            Message::StartEditing => match self.screen {
+                Screen::Budget => self.update_budget(BudgetMessage::Edit),
+                _ => Effect::None,
+            },
+            Message::FocusNext => Effect::FocusNext,
+            Message::FocusPrevious => Effect::FocusPrevious,
             Message::Tick => {
                 self.tick();
                 Effect::None
@@ -794,6 +812,7 @@ impl State {
         };
         match budget::update(&mut self.budget_edit, message, &rows) {
             budget::Outcome::Nothing => Effect::None,
+            budget::Outcome::Focus(index) => Effect::Focus(FocusTarget::BudgetLimit(index)),
             budget::Outcome::Save(changes) => {
                 self.notice = None;
                 Effect::SaveBudget(changes)
@@ -1957,7 +1976,11 @@ mod tests {
         // Düzenleme başlamadan `Enter` bir şey yapmaz.
         assert_eq!(state.update(Message::Enter), Effect::None);
 
-        state.update(Message::Budget(BudgetMessage::Edit));
+        // Düzenleme ilk kutuya odaklanır: klavyeyle hemen yazılabilir.
+        assert_eq!(
+            state.update(Message::Budget(BudgetMessage::Edit)),
+            Effect::Focus(FocusTarget::BudgetLimit(0))
+        );
         state.update(Message::Budget(BudgetMessage::Input(0, "3.500".into())));
         let Effect::SaveBudget(changes) = state.update(Message::Enter) else {
             panic!("kayıt bekleniyordu");
@@ -1974,6 +1997,21 @@ mod tests {
         assert_eq!(state.budget, saved);
         assert!(state.budget_edit.inputs.is_none());
         assert!(state.notice.as_ref().is_some_and(|notice| !notice.error));
+    }
+
+    #[test]
+    fn the_e_key_edits_only_on_the_budget_screen() {
+        let mut state = with_budget(MARKET);
+        state.update(Message::Navigate(Screen::Summary));
+        assert_eq!(state.update(Message::StartEditing), Effect::None);
+        assert!(state.budget_edit.inputs.is_none());
+
+        state.update(Message::Navigate(Screen::Budget));
+        assert_eq!(
+            state.update(Message::StartEditing),
+            Effect::Focus(FocusTarget::BudgetLimit(0))
+        );
+        assert!(state.budget_edit.inputs.is_some());
     }
 
     #[test]
