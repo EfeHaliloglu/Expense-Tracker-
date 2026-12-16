@@ -13,6 +13,7 @@ mod commands;
 mod import;
 mod inbox;
 mod rules;
+mod settings;
 
 pub use commands::COMMAND_PALETTE_ID;
 pub use inbox::{NEW_CATEGORY_ID, PATTERN_ID};
@@ -414,16 +415,20 @@ fn body<'a>(
     caches: &'a Caches,
     palette: Palette,
 ) -> Element<'a, Message> {
-    // İçe aktar ekranı verinin hâlinden BAĞIMSIZ: boş veritabanında (ilk açılış) ya da yükleme
-    // sürerken de dosya seçilebilmeli. Bu yüzden aşağıdaki `Data` eşleşmesinden önce gelir.
-    if state.screen == Screen::Import {
-        let content = import::screen(
+    // İçe aktar ve Ayarlar ekranları verinin hâlinden BAĞIMSIZ: boş veritabanında (ilk açılış) ya
+    // da yükleme sürerken de açılabilmeli. Bu yüzden aşağıdaki `Data` eşleşmesinden önce gelirler.
+    let independent = match state.screen {
+        Screen::Import => Some(import::screen(
             &state.import,
             &config.formats,
             state.rates,
             state.writing,
             palette,
-        );
+        )),
+        Screen::Settings => Some(settings::screen(state, config, palette)),
+        _ => None,
+    };
+    if let Some(content) = independent {
         return scrollable(
             container(content)
                 .padding(Padding {
@@ -484,9 +489,6 @@ fn body<'a>(
         (Data::Loading, _) => centered_note("Yükleniyor…", palette),
         (Data::Failed(error), _) => failure(error, palette),
         (Data::Empty, _) => first_run(palette),
-        (Data::Ready { snapshot, .. }, Screen::Summary) => {
-            summary(state, snapshot, caches, palette)
-        }
         (Data::Ready { snapshot, .. }, Screen::Budget) => budget::screen(
             snapshot,
             &state.rules,
@@ -494,7 +496,9 @@ fn body<'a>(
             &config.budget_path,
             palette,
         ),
-        (Data::Ready { .. }, screen) => placeholder(screen, palette),
+        // Kalan tek ekran Özet: öteki ekranlar yukarıda kendi düzenleriyle döndü. Yer tutucu ekran
+        // (M13'ten beri "bu ekran MXX'te yapılacak") M18b ile kalktı: her ekran yapıldı.
+        (Data::Ready { snapshot, .. }, _) => summary(state, snapshot, caches, palette),
     };
     scrollable(
         container(content)
@@ -1657,25 +1661,6 @@ fn empty_strip<'a>(palette: Palette) -> Element<'a, Message> {
         cell("Kategorisiz"),
     ]
     .height(82)
-    .into()
-}
-
-/// Henüz yapılmamış ekran: hangi aşamada geleceğini söyler.
-fn placeholder<'a>(screen: Screen, palette: Palette) -> Element<'a, Message> {
-    let stage = screen.planned_stage().unwrap_or("sonraki aşamalar");
-    column![
-        text(format!(
-            "{} ekranı {stage} aşamasında yapılacak.",
-            screen.title()
-        ))
-        .font(theme::SANS_SEMIBOLD)
-        .size(size::EMPHASIS)
-        .color(palette.ink),
-        text("Tasarımı hazır: docs/tasarim/EKRANLAR.md ve prototip.")
-            .size(size::BODY)
-            .color(palette.secondary),
-    ]
-    .spacing(space::S)
     .into()
 }
 

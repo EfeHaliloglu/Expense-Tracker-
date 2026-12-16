@@ -518,6 +518,9 @@ fn run_gui(paths: GuiPaths, rates_url: String) -> Result<()> {
         rules_path: paths.rules,
         formats_path: paths.formats,
         settings_path: paths.interface,
+        // Yalnızca VAR MI diye bakılır (`var_os(..).is_some()`); anahtarın değeri okunmaz.
+        telegram_configured: std::env::var_os(TELEGRAM_TOKEN_VAR).is_some()
+            && std::env::var_os(TELEGRAM_CHAT_VAR).is_some(),
         database_path: paths.database,
     };
     let repository = open_repository(&config.database_path)?;

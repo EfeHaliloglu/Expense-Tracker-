@@ -83,19 +83,6 @@ impl Screen {
     pub fn from_number(number: usize) -> Option<Screen> {
         Screen::ALL.get(number.checked_sub(1)?).copied()
     }
-
-    /// Ekran henüz yapılmadıysa hangi aşamada yapılacağı (yer tutucu ekranda gösterilir).
-    pub fn planned_stage(self) -> Option<&'static str> {
-        match self {
-            Screen::Summary
-            | Screen::Transactions
-            | Screen::Uncategorized
-            | Screen::Import
-            | Screen::Rules
-            | Screen::Budget => None,
-            Screen::Settings => Some("M18b"),
-        }
-    }
 }
 
 /// Geri alma geçmişinin en fazla adım sayısı.

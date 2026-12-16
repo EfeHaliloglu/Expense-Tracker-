@@ -92,6 +92,9 @@ pub struct GuiConfig {
     pub settings: UiSettings,
     /// Arayüz ayarları dosyası (`arayuz.toml`): tema seçilince buraya yazılır.
     pub settings_path: PathBuf,
+    /// Telegram bildirimlerinin ortam değişkenleri tanımlı mı? Değerleri arayüze hiç gelmez;
+    /// Ayarlar ekranı yalnızca "ayarlı / değil" der.
+    pub telegram_configured: bool,
     /// Kurların indirileceği adres (`cuzdan_worker::tcmb::TCMB_TODAY_URL`).
     pub rates_url: String,
 }
@@ -865,6 +868,7 @@ mod tests {
             formats_path: PathBuf::from("bicimler.toml"),
             settings: UiSettings::default(),
             settings_path: PathBuf::from("arayuz.toml"),
+            telegram_configured: false,
             rates_url: "http://127.0.0.1:9/today.xml".to_string(),
         })
     }
