@@ -112,6 +112,19 @@ impl GuiConfig {
     }
 }
 
+// [TASARIM] Konsolsuz açılan `walleteria` ikilisinde stderr YOK: açılışta bir hata (bozuk kural
+// dosyası, açılamayan veritabanı) yazdırılsa kimse görmezdi, uygulama "hiç açılmadı" gibi
+// görünürdü. Pencere açılamadan önceki hatalar bu yüzden işletim sisteminin kendi ileti kutusuyla
+// gösterilir. `rfd` zaten dosya seçici için var (M17); aynı crate'in ileti kutusu.
+/// Açılış hatasını işletim sisteminin ileti kutusunda gösterir ve kutu kapanana kadar bekler.
+pub fn show_startup_error(text: &str) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title(format!("{APP_NAME} açılamadı"))
+        .set_description(text)
+        .show();
+}
+
 /// Masaüstü uygulaması çalışırken oluşabilecek hatalar.
 #[derive(Debug, Error)]
 pub enum GuiError {

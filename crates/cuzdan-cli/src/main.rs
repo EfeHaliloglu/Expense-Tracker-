@@ -4,7 +4,6 @@
 //! Dosya okuma ve ekrana yazma burada yapılır (IO katmanı); asıl iş mantığı kütüphane
 //! modüllerindedir ve dosya bilmez.
 
-mod paths;
 mod render;
 
 use std::fs;
@@ -20,18 +19,18 @@ use std::path::{Path, PathBuf};
 // `catch (Exception)` ile hepsini yakalayıp yazdırır; `anyhow` o son katmanın karşılığıdır.
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use cuzdan_cli::desktop::{GuiArgs, run_gui};
+use cuzdan_cli::paths;
+use cuzdan_cli::setup::{load_budget_or_default, load_registry, load_rules, open_repository};
 use cuzdan_core::budget::Budget;
 use cuzdan_core::currency::{Currency, convert_statement};
 use cuzdan_core::demo::sample_transactions;
 use cuzdan_core::month::YearMonth;
 use cuzdan_core::report::{build_report, latest_month, with_category};
 use cuzdan_core::repository::{RateStore, SaveSummary, TransactionRepository, import_transactions};
-use cuzdan_core::rules::RuleSet;
 use cuzdan_core::summary::{expense_by_category, top_expenses, total_expense, total_income};
 use cuzdan_core::transaction::Transaction;
-use cuzdan_import::format::FormatFile;
 use cuzdan_import::parser::{ImportReport, StatementInput, StatementParser};
-use cuzdan_import::registry::FormatRegistry;
 use cuzdan_store::SqliteRepository;
 use cuzdan_worker::notify::{TELEGRAM_CHAT_VAR, TELEGRAM_TOKEN_VAR};
 use cuzdan_worker::tcmb::TCMB_TODAY_URL;
@@ -98,23 +97,8 @@ enum Command {
         budget: PathBuf,
     },
     /// Masaüstü arayüzünü açar. Veritabanı yoksa oluşturulur ve ilk açılış ekranı gösterilir.
-    Gui {
-        /// Bütçe limitleri. Bütçe ekranı limitleri bu dosyaya yazar (yoksa oluşturur, yorumları korur).
-        #[arg(long = "butce", default_value_os_t = paths::config_file("butce.toml"))]
-        budget: PathBuf,
-        /// İşlemler ekranında "kategorinin nedeni" için kural dosyası (yoksa neden gösterilmez).
-        #[arg(long = "kurallar", default_value_os_t = paths::config_file("kurallar.toml"))]
-        rules: PathBuf,
-        /// İçe aktar ekranının biçim tanımları (dosya yoksa hiçbir biçim tanınmaz).
-        #[arg(long = "ayarlar", default_value_os_t = paths::config_file("bicimler.toml"))]
-        config: PathBuf,
-        /// Kurların indirileceği adres (varsayılan: TCMB today.xml).
-        #[arg(long = "kur-adresi", default_value = TCMB_TODAY_URL)]
-        rates_url: String,
-        /// Arayüz ayarları (tema). Ayarlar ekranı bu dosyaya yazar (yoksa oluşturur).
-        #[arg(long = "arayuz", default_value_os_t = paths::config_file("arayuz.toml"))]
-        interface: PathBuf,
-    },
+    /// Konsolsuz açılan ikili: `walleteria` (aynı bayraklar).
+    Gui(GuiArgs),
     /// HTTP API sunucusunu başlatır (JSON). Anahtar `CUZDAN_API_KEY` ortam değişkeninden okunur.
     Api {
         /// Dinlenecek adres. Varsayılan yalnızca bu makineden erişilebilir (127.0.0.1).
@@ -218,22 +202,7 @@ fn main() -> Result<()> {
         } => run_import(&file, format.as_deref(), &config, &rules, &cli.db)?,
         Command::Bicimler { config } => run_formats(&config)?,
         Command::Tui { rules, budget } => run_tui(&cli.db, &rules, &budget)?,
-        Command::Gui {
-            budget,
-            rules,
-            config,
-            rates_url,
-            interface,
-        } => run_gui(
-            GuiPaths {
-                database: cli.db,
-                budget,
-                rules,
-                formats: config,
-                interface,
-            },
-            rates_url,
-        )?,
+        Command::Gui(args) => run_gui(cli.db, args)?,
         Command::Api {
             address,
             config,
@@ -438,17 +407,6 @@ fn init_logging() {
         .init();
 }
 
-/// Veritabanını açar; gerekirse klasörünü oluşturur.
-fn open_repository(db_path: &Path) -> Result<SqliteRepository> {
-    if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("klasör oluşturulamadı: {}", parent.display()))?;
-    }
-
-    SqliteRepository::open(db_path)
-        .with_context(|| format!("veritabanı açılamadı: {}", db_path.display()))
-}
-
 fn print_save_summary(saved: SaveSummary, db_path: &Path) {
     println!(
         "
@@ -457,23 +415,6 @@ Kaydedildi ({}): {} yeni, {} zaten vardı",
         saved.inserted,
         saved.skipped
     );
-}
-
-// [OGREN] `impl AsRef<Path>`: "yola dönüştürülebilen herhangi bir şey" demektir; çağıran
-// `&str`, `String`, `&Path` ya da `PathBuf` verebilir. Sahiplik de alınmaz. Standart
-// kütüphanedeki `fs::read` aynı kalıbı kullanır, bu yüzden tanıdık gelmeli.
-// [KIYAS] C#'ta `string path` ile `FileInfo` arasındaki aşırı yüklemelere (overload) benzer;
-// Rust'ta tek bir fonksiyon, trait sınırıyla hepsini kabul eder (genel tipler: M04).
-/// Biçim dosyasını okuyup tüm biçimlerden bir kayıt defteri kurar.
-fn load_registry(config_path: impl AsRef<Path>) -> Result<FormatRegistry> {
-    let config_path = config_path.as_ref();
-    let text = fs::read_to_string(config_path)
-        .with_context(|| format!("biçim dosyası okunamadı: {}", config_path.display()))?;
-
-    // `?`: `ConfigError`, `std::error::Error` uyguladığı için otomatik `anyhow::Error` olur.
-    Ok(FormatRegistry::from_format_file(
-        FormatFile::from_toml_str(&text)?,
-    )?)
 }
 
 fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> {
@@ -485,80 +426,6 @@ fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> 
     };
     cuzdan_tui::run(&mut repo, &config)?;
     Ok(())
-}
-
-// [TASARIM] Okuma komutları (`rapor`, `tui`) veritabanı dosyasını OLUŞTURMAZ (M05 kuralı): yanlış
-// `--db` yolu sessizce boş bir veritabanı yaratmasın. Arayüz ise M17'den beri YAZAN bir uygulama:
-// ekstreyi kendisi içe aktarır. `ice-aktar` gibi o da dosyayı ilk açılışta oluşturur; boş
-// veritabanında "Defter boş" ekranı görünür. M13–M16'da dosya yoksa bellekte boş bir depo
-// açılıyordu; içe aktarılan işlemler pencere kapanınca kaybolurdu. ADR 0025.
-/// Masaüstü arayüzünün okuduğu ve yazdığı dosyalar.
-struct GuiPaths {
-    database: PathBuf,
-    budget: PathBuf,
-    rules: PathBuf,
-    formats: PathBuf,
-    interface: PathBuf,
-}
-
-fn run_gui(paths: GuiPaths, rates_url: String) -> Result<()> {
-    let settings = cuzdan_gui::settings::load(&paths.interface)?;
-    let config = cuzdan_gui::GuiConfig {
-        budget: load_budget_or_default(&paths.budget)?,
-        rules: load_rules_or_default(&paths.rules)?,
-        formats: load_registry_or_empty(&paths.formats)?,
-        settings,
-        rates_url,
-        // Yalnızca dosya adı (`cuzdan.db`); yolun dosya adı yoksa (ör. `..`) tam yol.
-        database_label: paths.database.file_name().map_or_else(
-            || paths.database.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        ),
-        budget_path: paths.budget,
-        rules_path: paths.rules,
-        formats_path: paths.formats,
-        settings_path: paths.interface,
-        // Yalnızca VAR MI diye bakılır (`var_os(..).is_some()`); anahtarın değeri okunmaz.
-        telegram_configured: std::env::var_os(TELEGRAM_TOKEN_VAR).is_some()
-            && std::env::var_os(TELEGRAM_CHAT_VAR).is_some(),
-        database_path: paths.database,
-    };
-    let repository = open_repository(&config.database_path)?;
-    cuzdan_gui::run(repository, config)?;
-    Ok(())
-}
-
-/// Arayüz için biçim dosyası isteğe bağlıdır: yoksa boş kayıt defteri (İçe aktar ekranı "biçim
-/// tanınamadı" der). Dosya VARSA ama hatalıysa hata verilir (kurallardaki gerekçeyle aynı).
-fn load_registry_or_empty(formats_path: &Path) -> Result<FormatRegistry> {
-    if !formats_path.exists() {
-        tracing::info!(path = %formats_path.display(), "biçim dosyası yok, biçimsiz açılıyor");
-        return Ok(FormatRegistry::from_format_file(FormatFile {
-            formats: Vec::new(),
-            excel_formats: Vec::new(),
-        })?);
-    }
-    load_registry(formats_path)
-}
-
-/// Arayüz için kural dosyası isteğe bağlıdır: yoksa boş küme (neden "hiçbir kural eşleşmedi" olur).
-/// Dosya VARSA ama hatalıysa hata verilir: sessizce boş kümeyle açılmak, kullanıcıya bütün
-/// işlemleri "elle atanmış" gibi gösterirdi.
-fn load_rules_or_default(rules_path: &Path) -> Result<RuleSet> {
-    if !rules_path.exists() {
-        return Ok(RuleSet::default());
-    }
-    load_rules(rules_path)
-}
-
-/// Bütçe dosyası isteğe bağlıdır: yoksa boş bütçe (özet/bütçe bölümü boş kalır).
-fn load_budget_or_default(budget_path: &Path) -> Result<Budget> {
-    if !budget_path.exists() {
-        return Ok(Budget::default());
-    }
-    let text = fs::read_to_string(budget_path)
-        .with_context(|| format!("bütçe dosyası okunamadı: {}", budget_path.display()))?;
-    Ok(Budget::from_toml_str(&text)?)
 }
 
 /// API anahtarının okunacağı ortam değişkeni.
@@ -677,15 +544,6 @@ fn run_formats(config_path: &Path) -> Result<()> {
     let registry = load_registry(config_path)?;
     print!("{}", render_formats(&registry.infos()));
     Ok(())
-}
-
-/// Kural dosyasını okuyup doğrular.
-fn load_rules(rules_path: impl AsRef<Path>) -> Result<RuleSet> {
-    let rules_path = rules_path.as_ref();
-    let text = fs::read_to_string(rules_path)
-        .with_context(|| format!("kural dosyası okunamadı: {}", rules_path.display()))?;
-
-    Ok(RuleSet::from_toml_str(&text)?)
 }
 
 /// İşlem tablosunu, kategorisiz işlemleri, hatalı satırları ve özeti yazar.
@@ -838,18 +696,12 @@ mod tests {
     fn gui_subcommand_has_budget_default() {
         let cli = Cli::try_parse_from(["cuzdan", "gui"]).unwrap();
         match cli.command {
-            Command::Gui {
-                budget,
-                rules,
-                config,
-                rates_url,
-                interface,
-            } => {
-                assert_eq!(budget, paths::config_file("butce.toml"));
-                assert_eq!(rules, paths::config_file("kurallar.toml"));
-                assert_eq!(config, paths::config_file("bicimler.toml"));
-                assert_eq!(rates_url, TCMB_TODAY_URL);
-                assert_eq!(interface, paths::config_file("arayuz.toml"));
+            Command::Gui(args) => {
+                assert_eq!(args.budget, paths::config_file("butce.toml"));
+                assert_eq!(args.rules, paths::config_file("kurallar.toml"));
+                assert_eq!(args.config, paths::config_file("bicimler.toml"));
+                assert_eq!(args.rates_url, TCMB_TODAY_URL);
+                assert_eq!(args.interface, paths::config_file("arayuz.toml"));
             }
             _ => panic!("gui ayrıştırılamadı"),
         }

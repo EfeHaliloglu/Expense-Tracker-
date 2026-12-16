@@ -1,0 +1,3 @@
+// Windows kaynak dosyası: .exe'nin Gezgin'de ve görev çubuğunda görünen ikonu (M18b, ADR 0027).
+// İkon, cuzdan-gui'deki SVG'den üretilir: cargo run -p cuzdan-gui --example ikon
+1 ICON "../cuzdan-gui/assets/icon/walleteria.ico"

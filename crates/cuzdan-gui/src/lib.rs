@@ -13,7 +13,7 @@ pub mod data;
 pub mod edit;
 pub mod files;
 pub mod format;
-mod icon;
+pub mod icon;
 pub mod import;
 pub mod inbox;
 mod plot;
@@ -24,4 +24,4 @@ pub mod table;
 pub mod theme;
 mod view;
 
-pub use app::{GuiConfig, GuiError, Store, run};
+pub use app::{GuiConfig, GuiError, Store, run, show_startup_error};

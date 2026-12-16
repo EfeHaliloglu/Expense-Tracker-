@@ -10,6 +10,11 @@ publish.workspace = true
 name = "cuzdan"
 path = "src/main.rs"
 
+# Masaüstü uygulaması: çift tıklamayla açılır, release derlemesinde konsol penceresi yoktur (M18b).
+[[bin]]
+name = "walleteria"
+path = "src/bin/walleteria.rs"
+
 [dependencies]
 cuzdan-core.workspace = true
 cuzdan-import.workspace = true
@@ -31,3 +36,8 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[build-dependencies]
+# Windows'ta `.exe`'ye ikon gömmek (`build.rs`, M18b). Kaynak derleyicisini (`rc.exe`) bulup çağırır;
+# başka işletim sistemlerinde bir şey yapmaz. Alternatifler ve neden bu: docs/ogrenme/M18b.
+embed-resource = "3.0.12"
