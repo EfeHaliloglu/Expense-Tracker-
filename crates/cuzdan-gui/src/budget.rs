@@ -5,7 +5,6 @@
 //! `budget_file::apply_changes`'iyle yorumları koruyarak değiştirir ve dosyayı bütünüyle değiştirir.
 //! Arka planda `app` çalıştırır. Gerekçe: ADR 0026.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +17,7 @@ use cuzdan_core::rules::RuleSet;
 use thiserror::Error;
 
 use crate::data::Snapshot;
+use crate::files;
 use crate::format::{self, Sign};
 
 /// Bütçe tablosunun bir satırı: limitli ya da (henüz) limitsiz bir kategori.
@@ -325,47 +325,17 @@ pub enum SaveError {
 // burada yok (M16a'nın modeli satır EKLEMEYİ geri alıyor, değeri değiştirmeyi değil): Fikir Havuzu.
 /// `changes`'i `path`'teki bütçe dosyasına uygular ve yeni bütçeyi döner. Dosya yoksa oluşturulur.
 pub fn save(path: &Path, changes: &[LimitChange]) -> Result<Budget, SaveError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(source) => {
-            return Err(SaveError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
+    let text = files::read_or_empty(path).map_err(|source| SaveError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
     let edited = apply_changes(&text, changes)?;
-    replace_file(path, &edited).map_err(|source| SaveError::Write {
+    files::replace_file(path, &edited).map_err(|source| SaveError::Write {
         path: path.to_path_buf(),
         source,
     })?;
     tracing::info!(path = %path.display(), changes = changes.len(), "bütçe dosyası güncellendi");
     Ok(Budget::from_toml_str(&edited)?)
-}
-
-// [DIKKAT] Dosyayı YERİNDE yazmak (`fs::write(path, ..)`) önce onu sıfır bayta keser, sonra yazar.
-// Arada uygulama çöker ya da disk dolarsa kullanıcının bütçe dosyası yarım ya da boş kalır. Bunun
-// yerine yeni metni yanına ayrı bir dosyaya yazıp `rename` ile eskisinin YERİNE koyuyoruz: aynı
-// klasörde yeniden adlandırma tek adımda olur, dosya ya eski ya yeni hâliyle görülür.
-// [KIYAS] C#'taki `File.Replace` ya da `File.Move(tmp, path, overwrite: true)`. Rust'ın `fs::rename`'i
-// Windows'ta da var olan dosyanın üzerine yazar (`MoveFileExW`, `MOVEFILE_REPLACE_EXISTING`).
-fn replace_file(path: &Path, text: &str) -> io::Result<()> {
-    // Ayar klasörü ilk kez kullanılıyorsa yoktur.
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".yeni");
-    let temporary = PathBuf::from(temporary);
-
-    fs::write(&temporary, text)?;
-    fs::rename(&temporary, path).inspect_err(|_| {
-        // Yeniden adlandırılamadıysa (ör. dosya başka bir programda kilitli) artık dosya kalmasın.
-        let _ = fs::remove_file(&temporary);
-    })
 }
 
 #[cfg(test)]
@@ -374,6 +344,7 @@ mod tests {
     use chrono::NaiveDate;
     use cuzdan_core::repository::{InMemoryRepository, TransactionRepository};
     use cuzdan_core::transaction::Transaction;
+    use std::fs;
 
     use crate::data::{Loaded, load};
 

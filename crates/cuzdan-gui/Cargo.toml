@@ -35,6 +35,9 @@ rfd = "0.18"
 thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["rt"] }
 tokio-util = "0.7.20"
+# Arayüz ayarları dosyası (`arayuz.toml`, M18b): tema seçimini yorumları koruyarak yazmak. Çekirdek
+# `butce.toml` için aynı sürümü kullanıyor (M18a, ADR 0026); derleme ağacına yeni bir şey gelmez.
+toml_edit = "0.25.21"
 tracing.workspace = true
 
 [dev-dependencies]
