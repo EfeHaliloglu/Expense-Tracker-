@@ -31,7 +31,8 @@ Banka ekstrelerini içe aktaran, harcamaları kurallarla kategorize eden, aylık
 - [x] M16a — Kategorisiz kutusu, kural önizlemesi ve geri alma
 - [x] M16b — Kurallar ekranı
 - [x] M17 — İçe aktarma akışı ve arka plan görevleri
-- [ ] M18 — Bütçe, ayarlar ve son cila
+- [ ] M18a — Bütçe ekranı ve limit düzenleme
+- [ ] M18b — Ayarlar, komut paleti, erişilebilirlik ve paketleme
 
 ---
 
@@ -650,6 +651,12 @@ tamsayı kuruştan piksel koordinatına güvenli dönüşüm.
 ## M18 — Bütçe, ayarlar ve son cila
 
 **Amaç:** Uygulamayı günlük kullanıma hazır hâle getirmek.
+
+> **Bölündü (M18 başında):** **M18a** Bütçe ekranı: limitlerin durumu, ay sonu tahmini ve
+> `butce.toml`'u yorumları koruyarak düzenleme; ilk kabul kriteri ona aittir. **M18b** Ayarlar
+> (tema, dosya yolları, kurlar), kısayol yardımı, komut paleti, erişilebilirlik denetimi ve Windows
+> paketlemesidir; ikinci kabul kriteri ona aittir. İki parça birbirine bağlı değil: M18a yeni bir
+> dosya yazma modeli (biçimi koruyarak düzenleme), M18b ise uygulama geneli cila getiriyor.
 
 **Yapılacaklar**
 - Bütçe limitlerini düzenleme (`butce.toml`'a yazma, yorumları koruyarak).
