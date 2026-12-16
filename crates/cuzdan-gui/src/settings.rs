@@ -63,6 +63,43 @@ impl ThemeChoice {
     }
 }
 
+/// Ayarlar ekranının "Dosyalar" bölümündeki dosyalar ("Klasörü aç" hangisi için).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigFile {
+    /// SQLite veritabanı.
+    Database,
+    /// Kategori kuralları (`kurallar.toml`).
+    Rules,
+    /// Bütçe limitleri (`butce.toml`).
+    Budget,
+    /// Ekstre biçimleri (`bicimler.toml`).
+    Formats,
+    /// Bu dosya (`arayuz.toml`).
+    Interface,
+}
+
+impl ConfigFile {
+    /// Ekrandaki sırayla bütün dosyalar.
+    pub const ALL: [ConfigFile; 5] = [
+        ConfigFile::Database,
+        ConfigFile::Rules,
+        ConfigFile::Budget,
+        ConfigFile::Formats,
+        ConfigFile::Interface,
+    ];
+
+    /// Ekranda görünen ad.
+    pub fn label(self) -> &'static str {
+        match self {
+            ConfigFile::Database => "Veritabanı",
+            ConfigFile::Rules => "Kategori kuralları",
+            ConfigFile::Budget => "Bütçe limitleri",
+            ConfigFile::Formats => "Ekstre biçimleri",
+            ConfigFile::Interface => "Arayüz ayarları",
+        }
+    }
+}
+
 /// `arayuz.toml`'un içeriği.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct UiSettings {

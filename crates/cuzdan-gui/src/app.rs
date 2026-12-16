@@ -4,7 +4,7 @@
 //! Mantık `state` modülünde, çizim `view` modülünde. Bu modül ikisini iced'e ve depoya bağlayan
 //! ince katmandır: TUI'deki `app::dispatch` ile aynı rolü oynar (ADR 0013, ADR 0019).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,8 +33,9 @@ use crate::import::{self, Failure, ImportMessage, ImportPreview, ImportRequest};
 use crate::inbox::InboxMessage;
 use crate::plot::Caches;
 use crate::rates::{self, RatesUpdate};
+use crate::settings::{self, ConfigFile, ThemeChoice, UiSettings};
 use crate::state::{Effect, FocusTarget, Message, Reverted, Rules, Saved, Screen, State};
-use crate::{icon, theme, view};
+use crate::{files, icon, theme, view};
 
 /// Uygulamanın kullanıcıya görünen adı (pencere başlığı, kenar çubuğu).
 ///
@@ -75,6 +76,8 @@ pub struct GuiConfig {
     /// Kenar çubuğunun altında gösterilen veritabanı adı (ör. `cuzdan.db`). Tam yol değil:
     /// dar sütuna sığmaz ve ekran görüntüsünde kullanıcı adını gösterir.
     pub database_label: String,
+    /// Veritabanının tam yolu (Ayarlar ekranı gösterir, "Klasörü aç").
+    pub database_path: PathBuf,
     /// Açılıştaki kategori kuralları (boş olabilir). Sonrasında kurallar `State`'te yaşar:
     /// kategorisiz kutusu kural ekleyip geri aldıkça değişirler.
     pub rules: RuleSet,
@@ -82,8 +85,27 @@ pub struct GuiConfig {
     pub rules_path: PathBuf,
     /// Tanımlı ekstre biçimleri (`bicimler.toml`; dosya yoksa boş).
     pub formats: FormatRegistry,
+    /// Biçim dosyasının yolu (Ayarlar ekranı gösterir).
+    pub formats_path: PathBuf,
+    /// Açılıştaki arayüz ayarları (dosya yoksa varsayılanlar).
+    pub settings: UiSettings,
+    /// Arayüz ayarları dosyası (`arayuz.toml`): tema seçilince buraya yazılır.
+    pub settings_path: PathBuf,
     /// Kurların indirileceği adres (`cuzdan_worker::tcmb::TCMB_TODAY_URL`).
     pub rates_url: String,
+}
+
+impl GuiConfig {
+    /// Ayarlar ekranındaki bir dosyanın yolu.
+    pub fn path_of(&self, file: ConfigFile) -> &Path {
+        match file {
+            ConfigFile::Database => &self.database_path,
+            ConfigFile::Rules => &self.rules_path,
+            ConfigFile::Budget => &self.budget_path,
+            ConfigFile::Formats => &self.formats_path,
+            ConfigFile::Interface => &self.settings_path,
+        }
+    }
 }
 
 /// Masaüstü uygulaması çalışırken oluşabilecek hatalar.
@@ -122,7 +144,9 @@ impl<R: Store> App<R> {
         // başkası da sahip. Durum kendi kopyasına sahip olmalı; kopya, kural sayısı kadar ve
         // açılışta bir kez (derlenmiş `Regex`'ler `Arc` içinde paylaşılır, yeniden derlenmez).
         let rules = Rules::new(config.rules.clone());
-        let (state, effect) = State::new(Local::now().date_naive(), rules, config.budget.clone());
+        let (mut state, effect) =
+            State::new(Local::now().date_naive(), rules, config.budget.clone());
+        state.theme = config.settings.theme;
         let mut app = App {
             state,
             repo,
@@ -131,7 +155,9 @@ impl<R: Store> App<R> {
             rates_task: None,
         };
         let task = app.perform(effect);
-        (app, task)
+        // İşletim sisteminin teması bir kez sorulur; sonraki değişiklikler `subscription`'dan gelir.
+        let system_theme = iced::system::theme().map(system_theme_changed);
+        (app, Task::batch([task, system_theme]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -140,8 +166,25 @@ impl<R: Store> App<R> {
         if matches!(message, Message::Loaded(_)) {
             self.caches.clear();
         }
+        let was_dark = self.state.is_dark();
         let effect = self.state.update(message);
+        // Grafikler eski renklerle çizildi: tema değişince onlar da yeniden çizilmeli.
+        if self.state.is_dark() != was_dark {
+            self.caches.clear();
+        }
         self.perform(effect)
+    }
+
+    // [OGREN] `LazyLock<Theme>`'dan `clone`: `Theme::Custom` içi `Arc` olan bir değer, kopyalamak
+    // bir sayaç artırmaktır. Temayı her çizimde baştan kurmak (`Theme::custom`) ise renk
+    // tablosunun genişletilmiş hâlini (hover, seçili tonlar) her seferinde yeniden hesaplardı.
+    /// iced'in kendi widget'larının (kaydırma çubuğu, seçim rengi, varsayılan yazı rengi) teması.
+    fn theme(&self) -> Theme {
+        if self.state.is_dark() {
+            theme::DARK_THEME.clone()
+        } else {
+            theme::LIGHT_THEME.clone()
+        }
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
@@ -259,6 +302,15 @@ impl<R: Store> App<R> {
                 save_budget_in_background(self.config.budget_path.clone(), changes),
                 |result| Message::Budget(BudgetMessage::Saved(result)),
             ),
+            Effect::SaveTheme(choice) => Task::perform(
+                save_theme_in_background(self.config.settings_path.clone(), choice),
+                Message::ThemeSaved,
+            ),
+            // Dosya yöneticisini başlatmak anlık (beklenmez); arka plan görevine gerek yok.
+            Effect::OpenFolder(file) => match files::open_folder(self.config.path_of(file)) {
+                Ok(()) => Task::none(),
+                Err(error) => Task::done(Message::FolderFailed(error.to_string())),
+            },
         }
     }
 }
@@ -323,6 +375,19 @@ async fn save_budget_in_background(
             tracing::error!(%join_error, "bütçe görevi çöktü");
             Err(format!("görev çöktü: {join_error}"))
         }
+    }
+}
+
+/// Temayı arka planda `arayuz.toml`'a yazar.
+async fn save_theme_in_background(path: PathBuf, choice: ThemeChoice) -> Result<(), String> {
+    let joined = tokio::task::spawn_blocking(move || settings::save_theme(&path, choice)).await;
+    match joined {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "tema kaydedilemedi");
+            Err(error.to_string())
+        }
+        Err(join_error) => Err(format!("görev çöktü: {join_error}")),
     }
 }
 
@@ -488,6 +553,7 @@ fn subscription<R>(app: &App<R>) -> Subscription<Message> {
     let mut subscriptions = vec![
         keyboard::listen().filter_map(map_key),
         window::events().filter_map(map_window),
+        iced::system::theme_changes().map(system_theme_changed),
     ];
     // Saat yalnızca durum isterse var (bkz. `State::needs_clock`): liste değişince iced eski
     // aboneliği durdurur, yenisini başlatır.
@@ -497,6 +563,11 @@ fn subscription<R>(app: &App<R>) -> Subscription<Message> {
     // [OGREN] `Subscription::batch` birden çok aboneliği tek bir değerde birleştirir; her biri
     // kendi kimliğiyle ayrı ayrı izlenir.
     Subscription::batch(subscriptions)
+}
+
+/// İşletim sisteminin teması. `Mode::None` (sistem söylemiyor) açık sayılır.
+fn system_theme_changed(mode: iced::theme::Mode) -> Message {
+    Message::SystemThemeChanged(mode == iced::theme::Mode::Dark)
 }
 
 /// Pencere olayları: sürüklenen ve bırakılan dosyalar. Gerisi yok sayılır.
@@ -586,7 +657,7 @@ pub fn run<R: Store>(repo: R, config: GuiConfig) -> Result<(), GuiError> {
     let mut application = iced::application(boot, App::update, App::view)
         .title(APP_NAME)
         .subscription(subscription)
-        .theme(Theme::Light)
+        .theme(App::theme)
         .default_font(theme::SANS)
         .window(window::Settings {
             size: Size::new(1280.0, 800.0),
@@ -704,9 +775,13 @@ mod tests {
             budget: Budget::default(),
             budget_path: PathBuf::from("butce.toml"),
             database_label: "bellek".to_string(),
+            database_path: PathBuf::from("bellek"),
             rules: RuleSet::default(),
             rules_path: PathBuf::from("kurallar.toml"),
             formats: FormatRegistry::from_format_file(formats).unwrap(),
+            formats_path: PathBuf::from("bicimler.toml"),
+            settings: UiSettings::default(),
+            settings_path: PathBuf::from("arayuz.toml"),
             rates_url: "http://127.0.0.1:9/today.xml".to_string(),
         })
     }

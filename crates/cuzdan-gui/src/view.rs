@@ -55,7 +55,11 @@ pub fn view<'a>(
     config: &'a GuiConfig,
     caches: &'a Caches,
 ) -> Element<'a, Message> {
-    let palette = theme::LIGHT;
+    let palette = if state.is_dark() {
+        theme::DARK
+    } else {
+        theme::LIGHT
+    };
 
     let mut main = column![header(state, palette)];
     if let Some(notice) = &state.notice {

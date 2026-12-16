@@ -111,6 +111,9 @@ enum Command {
         /// Kurların indirileceği adres (varsayılan: TCMB today.xml).
         #[arg(long = "kur-adresi", default_value = TCMB_TODAY_URL)]
         rates_url: String,
+        /// Arayüz ayarları (tema). Ayarlar ekranı bu dosyaya yazar (yoksa oluşturur).
+        #[arg(long = "arayuz", default_value_os_t = paths::config_file("arayuz.toml"))]
+        interface: PathBuf,
     },
     /// HTTP API sunucusunu başlatır (JSON). Anahtar `CUZDAN_API_KEY` ortam değişkeninden okunur.
     Api {
@@ -220,7 +223,17 @@ fn main() -> Result<()> {
             rules,
             config,
             rates_url,
-        } => run_gui(&cli.db, &budget, &rules, &config, rates_url)?,
+            interface,
+        } => run_gui(
+            GuiPaths {
+                database: cli.db,
+                budget,
+                rules,
+                formats: config,
+                interface,
+            },
+            rates_url,
+        )?,
         Command::Api {
             address,
             config,
@@ -479,27 +492,36 @@ fn run_tui(db_path: &Path, rules_path: &Path, budget_path: &Path) -> Result<()> 
 // ekstreyi kendisi içe aktarır. `ice-aktar` gibi o da dosyayı ilk açılışta oluşturur; boş
 // veritabanında "Defter boş" ekranı görünür. M13–M16'da dosya yoksa bellekte boş bir depo
 // açılıyordu; içe aktarılan işlemler pencere kapanınca kaybolurdu. ADR 0025.
-fn run_gui(
-    db_path: &Path,
-    budget_path: &Path,
-    rules_path: &Path,
-    formats_path: &Path,
-    rates_url: String,
-) -> Result<()> {
+/// Masaüstü arayüzünün okuduğu ve yazdığı dosyalar.
+struct GuiPaths {
+    database: PathBuf,
+    budget: PathBuf,
+    rules: PathBuf,
+    formats: PathBuf,
+    interface: PathBuf,
+}
+
+fn run_gui(paths: GuiPaths, rates_url: String) -> Result<()> {
+    let settings = cuzdan_gui::settings::load(&paths.interface)?;
     let config = cuzdan_gui::GuiConfig {
-        budget: load_budget_or_default(budget_path)?,
-        budget_path: budget_path.to_path_buf(),
-        rules: load_rules_or_default(rules_path)?,
-        rules_path: rules_path.to_path_buf(),
-        formats: load_registry_or_empty(formats_path)?,
+        budget: load_budget_or_default(&paths.budget)?,
+        rules: load_rules_or_default(&paths.rules)?,
+        formats: load_registry_or_empty(&paths.formats)?,
+        settings,
         rates_url,
         // Yalnızca dosya adı (`cuzdan.db`); yolun dosya adı yoksa (ör. `..`) tam yol.
-        database_label: db_path.file_name().map_or_else(
-            || db_path.display().to_string(),
+        database_label: paths.database.file_name().map_or_else(
+            || paths.database.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         ),
+        budget_path: paths.budget,
+        rules_path: paths.rules,
+        formats_path: paths.formats,
+        settings_path: paths.interface,
+        database_path: paths.database,
     };
-    cuzdan_gui::run(open_repository(db_path)?, config)?;
+    let repository = open_repository(&config.database_path)?;
+    cuzdan_gui::run(repository, config)?;
     Ok(())
 }
 
@@ -818,11 +840,13 @@ mod tests {
                 rules,
                 config,
                 rates_url,
+                interface,
             } => {
                 assert_eq!(budget, paths::config_file("butce.toml"));
                 assert_eq!(rules, paths::config_file("kurallar.toml"));
                 assert_eq!(config, paths::config_file("bicimler.toml"));
                 assert_eq!(rates_url, TCMB_TODAY_URL);
+                assert_eq!(interface, paths::config_file("arayuz.toml"));
             }
             _ => panic!("gui ayrıştırılamadı"),
         }

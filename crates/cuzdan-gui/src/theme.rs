@@ -4,6 +4,8 @@
 //! tasarım belgesi ile kod arasında tek bir eşleme noktası kalır ve koyu tema (M18) yalnızca
 //! başka bir `Palette` değeri seçmek demektir.
 
+use std::sync::LazyLock;
+
 use iced::font::{Family, Weight};
 use iced::widget::{button, checkbox, container, text_input};
 use iced::{Background, Border, Color, Font, Theme};
@@ -131,6 +133,29 @@ pub const DARK: Palette = Palette {
     ],
     uncategorized: rgb(0x6E6A63),
 };
+
+/// iced'in kendi temasına çevrilmiş açık palet (kaydırma çubuğu, metin seçimi, varsayılan yazı).
+pub static LIGHT_THEME: LazyLock<Theme> = LazyLock::new(|| iced_theme("Walleteria açık", LIGHT));
+
+/// iced'in kendi temasına çevrilmiş koyu palet.
+pub static DARK_THEME: LazyLock<Theme> = LazyLock::new(|| iced_theme("Walleteria koyu", DARK));
+
+// [TASARIM] Kendi widget stillerimiz renkleri `Palette`'ten alır; ama rengi açıkça verilmeyen her
+// şey (düz `text`, kaydırma çubuğu, `text_input` seçimi) iced'in temasından gelir. Koyu temada
+// bunlar açık kalmasın diye iced'e de aynı renklerden bir tema kuruyoruz: tek kaynak `Palette`.
+fn iced_theme(name: &'static str, palette: Palette) -> Theme {
+    Theme::custom(
+        name,
+        iced::theme::Palette {
+            background: palette.background,
+            text: palette.ink,
+            primary: palette.accent,
+            success: palette.income,
+            warning: palette.warning,
+            danger: palette.danger,
+        },
+    )
+}
 
 // --- Kategori renkleri --------------------------------------------------------------------
 

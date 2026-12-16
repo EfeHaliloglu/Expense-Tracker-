@@ -22,6 +22,7 @@ use crate::edit::{Classification, Step};
 use crate::import::{self, ImportMessage, ImportPreview, ImportRequest, ImportState};
 use crate::inbox::{self, Choice, InboxMessage, InboxState, Outcome, RulePreview};
 use crate::rates::{RatesJob, RatesUpdate};
+use crate::settings::{ConfigFile, ThemeChoice};
 use crate::table::{self, CategoryFilter, SortColumn, TableQuery, Viewport};
 
 /// Kenar çubuğundaki ekranlar, kısayol sırasıyla (`1`–`7`).
@@ -325,6 +326,16 @@ pub enum Message {
     FocusNext,
     /// `Shift+Tab`: önceki giriş kutusuna geç.
     FocusPrevious,
+    /// Ayarlar: tema seçildi.
+    ChooseTheme(ThemeChoice),
+    /// İşletim sisteminin teması öğrenildi ya da değişti (`true`: koyu).
+    SystemThemeChanged(bool),
+    /// Arka plandaki tema kaydı bitti.
+    ThemeSaved(Result<(), String>),
+    /// Ayarlar: bu dosyanın klasörünü aç.
+    OpenFolder(ConfigFile),
+    /// Klasör açılamadı (dosya yöneticisi başlatılamadı).
+    FolderFailed(String),
 }
 
 /// `update`'in istediği yan etki. Yürüten `app` modülüdür.
@@ -368,6 +379,10 @@ pub enum Effect {
     FocusNext,
     /// Odağı önceki giriş kutusuna taşı.
     FocusPrevious,
+    /// Temayı `arayuz.toml`'a yaz.
+    SaveTheme(ThemeChoice),
+    /// Dosyanın klasörünü işletim sisteminin dosya yöneticisinde aç.
+    OpenFolder(ConfigFile),
 }
 
 /// İşlemler ekranının durumu: kullanıcının SEÇTİKLERİ. Süzülmüş liste burada değil, her seferinde
@@ -486,6 +501,10 @@ pub struct State {
     pub budget: Budget,
     /// Bütçe ekranının düzenleme durumu.
     pub budget_edit: BudgetState,
+    /// Seçilen tema (açılışta `arayuz.toml`'dan).
+    pub theme: ThemeChoice,
+    /// İşletim sistemi koyu temada mı? (`ThemeChoice::System` için; öğrenilene kadar açık.)
+    pub system_dark: bool,
 }
 
 impl State {
@@ -510,8 +529,15 @@ impl State {
             rates_date: None,
             budget,
             budget_edit: BudgetState::default(),
+            theme: ThemeChoice::default(),
+            system_dark: false,
         };
         (state, Effect::Load(None))
+    }
+
+    /// Koyu renkler mi kullanılıyor (seçime ve işletim sistemine göre)?
+    pub fn is_dark(&self) -> bool {
+        self.theme.is_dark(self.system_dark)
     }
 
     /// Hazır veri varsa ona erişim.
@@ -752,6 +778,29 @@ impl State {
                 Screen::Budget => self.update_budget(BudgetMessage::Edit),
                 _ => Effect::None,
             },
+            Message::ChooseTheme(choice) => {
+                // Hemen uygulanır; dosyaya yazmak arka planda. Yazılamazsa seçim yine de bu
+                // oturumda geçerli kalır, yalnızca bir sonraki açılışa taşınmaz (bildirim söyler).
+                if self.theme == choice {
+                    return Effect::None;
+                }
+                self.theme = choice;
+                Effect::SaveTheme(choice)
+            }
+            Message::SystemThemeChanged(dark) => {
+                self.system_dark = dark;
+                Effect::None
+            }
+            Message::ThemeSaved(Ok(())) => Effect::None,
+            Message::ThemeSaved(Err(error)) => {
+                self.notice = Some(Notice::error(format!("Tema kaydedilemedi: {error}")));
+                Effect::None
+            }
+            Message::OpenFolder(file) => Effect::OpenFolder(file),
+            Message::FolderFailed(error) => {
+                self.notice = Some(Notice::error(format!("Klasör açılamadı: {error}")));
+                Effect::None
+            }
             Message::FocusNext => Effect::FocusNext,
             Message::FocusPrevious => Effect::FocusPrevious,
             Message::Tick => {
