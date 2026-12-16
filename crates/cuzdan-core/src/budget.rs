@@ -59,6 +59,65 @@ impl BudgetStatus {
     pub fn remaining(&self) -> Money {
         self.limit - self.spent
     }
+
+    // [TASARIM] Doğrusal tahmin: "ayın geri kalanında da bugüne kadarki günlük ortalamayla
+    // harcanırsa". Kira ya da fatura gibi ayın başında bir kez ödenenler bu tahmini şişirir; daha
+    // akıllı bir model (geçen ayların aynı günü, kategoriye göre düzenli ödemeler) daha az şaşırtırdı
+    // ama açıklanması zor olurdu. Ekran tahmini her zaman "bu hızla" diye niteler.
+    // [OGREN] Bölme EN SONDA ve tam sayıyla: `harcanan × ayın günü ÷ geçen gün`. Önce bölseydik
+    // (günlük ortalama) kuruşun altı kaybolur ve 31 ile çarpılınca büyürdü. `i128`'e genişletmek
+    // çarpımın taşmasını imkânsız kılar; sonuç `i64`'e sığmazsa `None` (bkz. `Percent::ratio`).
+    /// Ay sonu tahmini: bugüne kadarki günlük ortalamayla ayın sonunda ne kadar harcanmış olur?
+    ///
+    /// `elapsed_days` ayın geçen gün sayısı (bugün dahil), `days_in_month` ayın uzunluğu. Ay
+    /// bittiyse (`elapsed_days >= days_in_month`) tahmine gerek yoktur, gün sayısı sıfırsa
+    /// hesaplanamaz: ikisinde de `None`.
+    ///
+    /// # Örnek
+    /// ```
+    /// use cuzdan_core::budget::{BudgetLevel, BudgetStatus};
+    /// use cuzdan_core::category::Category;
+    /// use cuzdan_core::money::Money;
+    ///
+    /// // Limit 3.000,00 ₺; ayın ilk 10 gününde 1.200,00 ₺ harcanmış, ay 30 gün.
+    /// let status = BudgetStatus {
+    ///     category: Category::new("Market").unwrap(),
+    ///     limit: Money::from_kurus(300_000),
+    ///     spent: Money::from_kurus(120_000),
+    ///     level: BudgetLevel::Ok,
+    /// };
+    /// let projection = status.projection(10, 30).unwrap();
+    /// assert_eq!(projection.amount, Money::from_kurus(360_000)); // 3.600,00 ₺
+    /// assert_eq!(projection.level, BudgetLevel::Exceeded);       // limit 3.000,00 ₺
+    /// ```
+    pub fn projection(&self, elapsed_days: u32, days_in_month: u32) -> Option<Projection> {
+        if elapsed_days == 0 || elapsed_days >= days_in_month {
+            return None;
+        }
+        let numerator = i128::from(self.spent.kurus()) * i128::from(days_in_month);
+        let denominator = i128::from(elapsed_days);
+        // Yarımı sıfırdan uzağa yuvarlama (kuruşun yarısı yukarı): `Percent` ile aynı kural.
+        let half = denominator / 2;
+        let rounded = if numerator >= 0 {
+            (numerator + half) / denominator
+        } else {
+            (numerator - half) / denominator
+        };
+        let amount = Money::from_kurus(i64::try_from(rounded).ok()?);
+        Some(Projection {
+            amount,
+            level: level_for(amount, self.limit),
+        })
+    }
+}
+
+/// Ay sonu tahmini (`BudgetStatus::projection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Projection {
+    /// Bu hızla ay sonunda harcanmış olacak tutar.
+    pub amount: Money,
+    /// O tutarın limite göre seviyesi: `Exceeded` "bu hızla limiti aşar" demek.
+    pub level: BudgetLevel,
 }
 
 // [OGREN] ELLE `Ord` IMPLEMENTASYONU. `derive` alanları tanım sırasıyla karşılaştırırdı;
@@ -289,6 +348,50 @@ mod tests {
         );
         assert_eq!(over.remaining(), kurus(-250));
         assert_eq!(status("A", 1000, 0).remaining(), kurus(1000));
+    }
+
+    #[test]
+    fn projection_extends_the_daily_average_to_the_month_end() {
+        // 15 günde 450,00 → 31 günde 930,00 (limit 1000,00: yakın).
+        let projection = status("A", 100_000, 45_000).projection(15, 31).unwrap();
+        assert_eq!(projection.amount, kurus(93_000));
+        assert_eq!(projection.level, BudgetLevel::Warning);
+
+        // 1 günde 400,00 → 30 günde 12.000,00: daha ilk gün "aşar" der.
+        let early = status("A", 100_000, 40_000).projection(1, 30).unwrap();
+        assert_eq!(early.amount, kurus(1_200_000));
+        assert_eq!(early.level, BudgetLevel::Exceeded);
+    }
+
+    #[test]
+    fn projection_divides_last_and_rounds_half_kurus_up() {
+        // 100 kuruş × 31 ÷ 3 = 1033,33… → 1033; 101 × 31 ÷ 2 = 1565,5 → 1566.
+        assert_eq!(
+            status("A", 10_000, 100).projection(3, 31).unwrap().amount,
+            kurus(1_033)
+        );
+        assert_eq!(
+            status("A", 10_000, 101).projection(2, 31).unwrap().amount,
+            kurus(1_566)
+        );
+    }
+
+    #[test]
+    fn no_projection_for_a_finished_month_or_day_zero() {
+        let finished = status("A", 1000, 500);
+        assert_eq!(finished.projection(30, 30), None);
+        assert_eq!(finished.projection(31, 30), None);
+        assert_eq!(finished.projection(0, 30), None);
+        // Harcama yoksa tahmin de sıfır (yolunda).
+        let idle = status("A", 1000, 0).projection(10, 30).unwrap();
+        assert_eq!((idle.amount, idle.level), (Money::ZERO, BudgetLevel::Ok));
+    }
+
+    #[test]
+    fn huge_spending_does_not_overflow_the_projection() {
+        let huge = status("A", 1000, i64::MAX);
+        // i64::MAX × 31 ÷ 2 `i64`'e sığmaz: tahmin yok, panik de yok.
+        assert_eq!(huge.projection(2, 31), None);
     }
 
     const SAMPLE: &str = r#"
