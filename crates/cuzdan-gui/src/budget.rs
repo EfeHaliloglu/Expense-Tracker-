@@ -145,7 +145,8 @@ impl LimitInput {
             match text.parse::<Money>() {
                 Ok(money) if money > Money::ZERO => Some(money),
                 Ok(_) => return InputCheck::Invalid("sıfırdan büyük olmalı"),
-                Err(_) => return InputCheck::Invalid("tutar okunamadı (ör. 1.250,00)"),
+                // Kısa: kutunun altına, dar sütuna sığmalı. Örnek yazım düğmelerin yanında.
+                Err(_) => return InputCheck::Invalid("tutar okunamadı"),
             }
         };
         if value == self.original {

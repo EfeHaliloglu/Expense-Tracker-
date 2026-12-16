@@ -118,7 +118,7 @@ fn strip<'a>(summary: BudgetSummary, palette: Palette) -> Element<'a, Message> {
     column![
         hline(palette.ink),
         row![
-            money_cell("Limitli kategorilerde harcanan", summary.spent, palette.ink),
+            money_cell("Limitlilerde harcanan", summary.spent, palette.ink),
             vline(palette.hairline),
             money_cell("Toplam limit", summary.limit, palette.ink),
             vline(palette.hairline),
