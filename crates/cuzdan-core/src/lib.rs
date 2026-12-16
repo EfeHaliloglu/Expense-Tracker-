@@ -7,6 +7,7 @@
 
 pub mod alerts;
 pub mod budget;
+pub mod budget_file;
 pub mod category;
 pub mod currency;
 pub mod demo;

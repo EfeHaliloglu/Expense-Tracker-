@@ -14,6 +14,10 @@ regex.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+# `toml_edit`: `butce.toml`'u YORUMLARI VE DÜZENİ KORUYARAK değiştirmek (M18a). `toml` (serde) yalnızca
+# değerleri görür; geri yazınca yorumlar ve boş satırlar kaybolur. Bu da yalnızca metin işler, IO yok.
+# Sürüm, derleme ağacında zaten bulunanla aynı (proc-macro-crate üzerinden): yeni kod derlenmez.
+toml_edit = "0.25.21"
 tracing.workspace = true
 
 [lints]

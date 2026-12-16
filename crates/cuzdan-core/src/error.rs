@@ -103,6 +103,12 @@ pub enum BudgetError {
     NonPositiveLimit { index: usize, category: String },
     #[error("'{category}' kategorisi için birden çok limit tanımlı")]
     DuplicateCategory { category: String },
+    /// Düzenlenecek metin TOML olarak okunamadı (M18a, `budget_file`).
+    #[error("bütçe dosyası düzenlenemedi: {0}")]
+    Edit(#[from] toml_edit::TomlError),
+    /// `limit` anahtarı var ama `[[limit]]` blokları değil (ör. `limit = [{ .. }]` satır içi dizi).
+    #[error("bütçe dosyasında `limit` [[limit]] blokları biçiminde değil; dosyayı elle düzenleyin")]
+    UnsupportedLayout,
 }
 
 /// Para birimi ve kur işlemlerinin hataları.
